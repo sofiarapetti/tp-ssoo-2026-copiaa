@@ -1,6 +1,62 @@
-#include <utils/hello.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <commons/log.h>
+#include <commons/config.h>
+#include <utils/utils.h>
+
+t_log* logger_storage;
+t_config* config_storage;
+
+void* atender_cliente_storage(void* socket_cliente_ptr) {
+    int socket_cliente = *(int*)socket_cliente_ptr;
+    free(socket_cliente_ptr);
+
+    char nombre_modulo[64] = {0};
+    if (recv(socket_cliente, nombre_modulo, sizeof(nombre_modulo), 0) > 0) {
+        log_info(logger_storage, "## Módulo: %s", nombre_modulo);
+    }
+
+    codigo_operacion_e codigo_op;
+    while (recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
+        
+    }
+
+    close(socket_cliente);
+    return NULL;
+}
 
 int main(int argc, char* argv[]) {
-    saludar("storage");
-    return 0;
+    if (argc < 2) {
+        printf("Uso: ./bin/storage [Archivo Config]\n");
+        return EXIT_FAILURE;
+    }
+
+    logger_storage = log_create("storage.log", "STORAGE", 1, LOG_LEVEL_INFO);
+    config_storage = config_create(argv[1]);
+    if (config_storage == NULL) {
+        log_error(logger_storage, "No se pudo abrir el archivo de configuración: %s", argv[1]);
+        return EXIT_FAILURE;
+    }
+
+    char* puerto_escucha = config_get_string_value(config_storage, "PUERTO_ESCUCHA");
+    int socket_servidor = iniciar_servidor_escucha(puerto_escucha);
+    log_info(logger_storage, "Storage escuchando en el puerto %s...", puerto_escucha);
+
+    while (1) {
+        int* socket_cliente = malloc(sizeof(int));
+        *socket_cliente = accept(socket_servidor, NULL, NULL);
+        if (*socket_cliente < 0) {
+            free(socket_cliente);
+            continue;
+        }
+
+        pthread_t hilo_atencion;
+        pthread_create(&hilo_atencion, NULL, atender_cliente_storage, socket_cliente);
+        pthread_detach(hilo_atencion);
+    }
+
+    config_destroy(config_storage);
+    log_destroy(logger_storage);
+    return EXIT_SUCCESS;
 }
