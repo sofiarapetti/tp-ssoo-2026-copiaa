@@ -18,6 +18,18 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
     }
 
     codigo_operacion_e codigo_op;
+    if(recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) >0){
+        uint32_t tam_payload = 0;
+        recibir_paquete_seguro(socket_cliente, &tam_payload, sizeof(uint32_t));
+
+        char* buffer = malloc(tam_payload);
+        recibir_paquete_seguro(socket_cliente, buffer, tam_payload);
+
+        log_info(logger_placa, "## Paquete recibido - CodOp: %d | Tamaño: %u bytes | Contenido: \"%s\""),
+                codigo_op, tam_payload, buffer);
+
+        free(buffer);
+    }
     while (recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
         // En futuros checks acá se procesarán FETCH_INSTRUCCION, REQUEST_FRAME, etc.
     }

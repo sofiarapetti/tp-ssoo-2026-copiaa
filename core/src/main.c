@@ -60,6 +60,18 @@ int main(int argc, char* argv[]) {
         log_info(logger_core, "## Conectado a Placa exitosamente");
     }
 
+    // Prueba de envio de paquete serializado a Placa 
+
+    if (enviar_paquete_seguro(socket_placa, &codigo_test, sizeof(codigo_operacion_e)) > 0 &&
+        enviar_paquete_seguro(socket_placa, &tam_payload,sizeof(uint32_t))>0  &&
+        enviar_paquete_seguro(socket_placa, mensaje_prueba, tam_payload) > 0) {
+         
+        log_info(logger_core, "Paquete de prueba enviado a Placa con exito (%u bytes).", tam_payload);
+    }else{
+        log_error(logger_core, "Fallo al enviar paquete de prueba a Placa.");
+    }
+
+
     // Espera activa
     pause();
 
