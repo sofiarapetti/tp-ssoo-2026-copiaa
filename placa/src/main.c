@@ -25,7 +25,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
         char* buffer = malloc(tam_payload);
         recibir_paquete_seguro(socket_cliente, buffer, tam_payload);
 
-        log_info(logger_placa, "## Paquete recibido - CodOp: %d | Tamaño: %u bytes | Contenido: \"%s\""),
+        log_info(logger_placa, "## Paquete recibido - CodOp: %d | Tamaño: %u bytes | Contenido: \"%s\"",
                 codigo_op, tam_payload, buffer);
 
         free(buffer);
