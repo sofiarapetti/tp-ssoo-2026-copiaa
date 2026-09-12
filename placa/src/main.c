@@ -12,10 +12,15 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
     int socket_cliente = *(int*)socket_cliente_ptr;
     free(socket_cliente_ptr);
 
-    char nombre_modulo[64] = {0};
-    if (recv(socket_cliente, nombre_modulo, sizeof(nombre_modulo), 0) > 0) {
-        log_info(logger_placa, "## Módulo: %s", nombre_modulo);
-    }
+   uint32_t tam_nombre = 0;
+   if (recibir_paquete_seguro(socket_cliente, &tam_nombre, sizeof(uint32_t)) > 0){
+        char* nombre_modulo = malloc(tam_nombre);
+        if(recibir_paquete_seguro(socket_cliente, nombre_modulo, tam_nombre) > 0){
+            log_info(logger_placa, "## Módulo: %s", nombre_modulo);
+
+        }
+        free(nombre_modulo);
+   }
 
     codigo_operacion_e codigo_op;
     if(recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) >0){

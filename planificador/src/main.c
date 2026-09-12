@@ -14,10 +14,16 @@ void* atender_core(void* socket_core_ptr) {
     int socket_core = *(int*)socket_core_ptr;
     free(socket_core_ptr);
 
-    char nombre_modulo[64] = {0};
-    if (recv(socket_core, nombre_modulo, sizeof(nombre_modulo), 0) > 0) {
-        log_info(logger_planificador, "## Módulo: %s", nombre_modulo);
-    }
+   uint32_t tam_nombre = 0;
+   if (recibir_paquete_seguro(socket_core, &tam_nombre, sizeof(uint32_t)) > 0){
+        char* nombre_modulo = malloc(tam_nombre);
+        if(recibir_paquete_seguro(socket_core, nombre_modulo, tam_nombre) > 0){
+            log_info(logger_planificador, "## Módulo: %s", nombre_modulo);
+
+        }
+        free(nombre_modulo);
+   }
+
 
     codigo_operacion_e codigo_op;
     if (recibir_paquete_seguro(socket_core, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
@@ -63,14 +69,20 @@ int main(int argc, char* argv[]) {
     fd_conexion_placa = conectar_a_servidor(ip_placa, puerto_placa);
     if (fd_conexion_placa >= 0) {
         char presentacion[] = "Planificador";
-        send(fd_conexion_placa, presentacion, sizeof(presentacion), 0);
+        uint32_t tam_presentacion = sizeof(presentacion);
+        enviar_paquete_seguro(fd_conexion_placa, &tam_presentacion, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, presentacion, tam_presentacion);
+        
     }
 
     // Conexión a Storage y Handshake
     fd_conexion_storage = conectar_a_servidor(ip_storage, puerto_storage);
     if (fd_conexion_storage >= 0) {
         char presentacion[] = "Planificador";
-        send(fd_conexion_storage, presentacion, sizeof(presentacion), 0);
+        uint32_t tam_presentacion = sizeof(presentacion);
+        enviar_paquete_seguro(fd_conexion_storage, &tam_presentacion, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_storage, presentacion, tam_presentacion);
+        
     }
 
     // Servidor de Cores

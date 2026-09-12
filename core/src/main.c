@@ -33,7 +33,9 @@ int main(int argc, char* argv[]) {
     int socket_planificador = conectar_a_servidor(ip_planificador, puerto_planificador);
     if (socket_planificador >= 0) {
         char presentacion[] = "Core";
-        send(socket_planificador, presentacion, sizeof(presentacion), 0);
+        uint32_t tam_presentacion = sizeof(presentacion);
+        enviar_paquete_seguro(socket_planificador, &tam_presentacion,sizeof(uint32_t));
+        enviar_paquete_seguro(socket_planificador,presentacion, tam_presentacion);
         log_info(logger_core, "## Conectado a Planificador exitosamente");
     }
     // Prueba de envío de paquete serializado
@@ -56,7 +58,9 @@ int main(int argc, char* argv[]) {
     int socket_placa = conectar_a_servidor(ip_placa, puerto_placa);
     if (socket_placa >= 0) {
         char presentacion[] = "Core";
-        send(socket_placa, presentacion, sizeof(presentacion), 0);
+        uint32_t tam_presentacion = sizeof(presentacion);
+        enviar_paquete_seguro(socket_placa, &tam_presentacion,sizeof(uint32_t));
+        enviar_paquete_seguro(socket_placa, presentacion, tam_presentacion);
         log_info(logger_core, "## Conectado a Placa exitosamente");
     }
 
