@@ -1,0 +1,35 @@
+#include <stdlib.h>
+#include <string.h>
+#include "job.h"
+
+const char* estado_to_string(estado_job_e estado) {
+    switch (estado) {
+        case ESTADO_NEW:   return "NEW";
+        case ESTADO_READY: return "READY";
+        case ESTADO_EXEC:  return "EXEC";
+        case ESTADO_BLOCK: return "BLOCK";
+        case ESTADO_EXIT:  return "EXIT";
+        default:           return "DESCONOCIDO";
+    }
+}
+
+t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
+    t_job* job = malloc(sizeof(t_job));
+    job->jid = jid;
+    job->estado = ESTADO_NEW;
+    job->path_pseudocodigo = strdup(path_pseudocodigo);
+    job->socket_core_asignado = -1;
+    job->cant_syscalls = 0;
+    job->cant_page_faults = 0;
+    job->cant_ready_a_exec = 0;
+
+    memset(&job->contexto, 0, sizeof(contexto_ejecucion_t));
+    job->contexto.id_del_job = jid;
+
+    return job;
+}
+
+void job_destruir(t_job* job) {
+    free(job->path_pseudocodigo);
+    free(job);
+}

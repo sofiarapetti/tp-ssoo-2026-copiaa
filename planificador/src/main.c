@@ -4,48 +4,14 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/utils.h>
+#include "planificador.h"
+#include "core_handler.h"
 
 t_log* logger_planificador;
 t_config* config_planificador;
+
 int fd_conexion_placa = -1;
 int fd_conexion_storage = -1;
-
-void* atender_core(void* socket_core_ptr) {
-    int socket_core = *(int*)socket_core_ptr;
-    free(socket_core_ptr);
-
-   uint32_t tam_nombre = 0;
-   if (recibir_paquete_seguro(socket_core, &tam_nombre, sizeof(uint32_t)) > 0){
-        char* nombre_modulo = malloc(tam_nombre);
-        if(recibir_paquete_seguro(socket_core, nombre_modulo, tam_nombre) > 0){
-            log_info(logger_planificador, "## Módulo: %s", nombre_modulo);
-
-        }
-        free(nombre_modulo);
-   }
-
-
-    codigo_operacion_e codigo_op;
-    if (recibir_paquete_seguro(socket_core, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
-        uint32_t tam_payload = 0;
-        recibir_paquete_seguro(socket_core, &tam_payload, sizeof(uint32_t));
-
-        char* buffer = malloc(tam_payload);
-        recibir_paquete_seguro(socket_core, buffer, tam_payload);
-
-        log_info(logger_planificador, "## Paquete recibido de Core - CodOp: %d | Tamaño: %u bytes | Contenido: \"%s\"",
-                 codigo_op, tam_payload, buffer);
-
-        free(buffer);
-    }
-
-    while (recibir_paquete_seguro(socket_core, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
-       //queda para syscalls
-    }
-
-    close(socket_core);
-    return NULL;
-}
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -60,41 +26,45 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    planificador_inicializar(config_planificador);
+
     char* ip_placa = config_get_string_value(config_planificador, "IP_PLACA");
     char* puerto_placa = config_get_string_value(config_planificador, "PUERTO_PLACA");
     char* ip_storage = config_get_string_value(config_planificador, "IP_STORAGE");
     char* puerto_storage = config_get_string_value(config_planificador, "PUERTO_STORAGE");
 
-    // Conexión a Placa y Handshake
     fd_conexion_placa = conectar_a_servidor(ip_placa, puerto_placa);
     if (fd_conexion_placa >= 0) {
         char presentacion[] = "Planificador";
         uint32_t tam_presentacion = sizeof(presentacion);
         enviar_paquete_seguro(fd_conexion_placa, &tam_presentacion, sizeof(uint32_t));
         enviar_paquete_seguro(fd_conexion_placa, presentacion, tam_presentacion);
-        
     }
 
-    // Conexión a Storage y Handshake
     fd_conexion_storage = conectar_a_servidor(ip_storage, puerto_storage);
     if (fd_conexion_storage >= 0) {
         char presentacion[] = "Planificador";
         uint32_t tam_presentacion = sizeof(presentacion);
         enviar_paquete_seguro(fd_conexion_storage, &tam_presentacion, sizeof(uint32_t));
         enviar_paquete_seguro(fd_conexion_storage, presentacion, tam_presentacion);
-        
     }
 
-    // Servidor de Cores
+    
+    planificador_agregar_job_new(argv[2]);
+
+    
+    pthread_t hilo_lp;
+    pthread_create(&hilo_lp, NULL, hilo_largo_plazo, NULL);
+    pthread_detach(hilo_lp);
+
+    
     char* puerto_escucha = config_get_string_value(config_planificador, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor_escucha(puerto_escucha);
     log_info(logger_planificador, "Planificador listo y escuchando Cores en el puerto %s...", puerto_escucha);
 
     while (1) {
         int* socket_core = malloc(sizeof(int));
-        log_info(logger_planificador, "Esperando nueva conexión en accept()...");
         *socket_core = accept(socket_servidor, NULL, NULL);
-        log_info(logger_planificador, "Conexión aceptada en FD: %d", *socket_core);
         if (*socket_core < 0) {
             free(socket_core);
             continue;
