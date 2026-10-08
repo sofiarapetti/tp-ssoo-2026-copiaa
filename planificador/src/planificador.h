@@ -15,6 +15,8 @@ extern algoritmo_e g_algoritmo;
 extern int g_rr_quantum;
 extern int g_grado_multiprogramacion;
 extern uint32_t g_proximo_jid;
+extern double g_estimacion_inicial;
+extern double g_HRRN_alpha;
 
 // colas y sincronización
 extern t_list* cola_new;

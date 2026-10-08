@@ -36,6 +36,8 @@ void planificador_inicializar(t_config* config) {
     g_algoritmo = parsear_algoritmo(config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
     g_rr_quantum = config_get_int_value(config, "RR_QUANTUM");
     g_grado_multiprogramacion = config_get_int_value(config, "GRADO_MULTIPROGRAMACION");
+    g_estimacion_inicial = config_get_double_value(config, "ESTIMACION_INICIAL");
+    g_HRRN_alpha = config_get_double_value(config, "HRRN_ALFA");
 
     sem_init(&sem_hay_cupo_multiprog, 0, g_grado_multiprogramacion);
 }
@@ -69,9 +71,15 @@ void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
     log_info(logger_planificador, "## (%u) Pasa del estado %s al estado %s",
              job->jid, estado_to_string(anterior), estado_to_string(nuevo_estado));
 
-    if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
+    if (nuevo_estado == ESTADO_READY){
+        job->tiempo_de_ingreso_ready = obtener_tiempo_actual();
+    } else if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
         job->cant_ready_a_exec++;
+        job->tiempo_de_ingreso_exec = obtener_tiempo_actual();
+    } else if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC){
+        job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
     }
+    
 }
 
 // ---------- LARGO PLAZO ----------
@@ -96,10 +104,36 @@ void* hilo_largo_plazo(void* arg) {
 }
 
 // ---------- CORTO PLAZO ----------
+
+static void calcular_prioridad(t_job* job){
+    double espera = (double)(obtener_tiempo_actual() - job->tiempo_de_ingreso_ready);
+    double estimacion = job->estimacion_proxima_rafaga;
+    if(estimacion > 0.0)
+    job->prioridad = (espera + estimacion) / estimacion;
+}
+
+static bool comparador_prioridad(void* a, void*b){
+    t_job* job_a = (t_job*)a;
+    t_job* job_b = (t_job*)b;
+
+    calcular_prioridad(job_a);
+    calcular_prioridad(job_b);
+
+    return job_a->prioridad > job_b->prioridad;
+}
+
+void ordenar_cola_ready(t_list* cola_ready){
+    list_sort(cola_ready, comparador_prioridad);
+}
+
 static t_job* extraer_proximo_job() {
     pthread_mutex_lock(&mutex_colas);
     t_job* job = NULL;
+    
     if (list_size(cola_ready) > 0) {
+        if(g_algoritmo == ALGO_HRRN){
+            ordenar_cola_ready(cola_ready);
+        }
         // Para FIFO y RR alcanza con FIFO puro sobre la cola
         job = list_remove(cola_ready, 0);
     }

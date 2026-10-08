@@ -76,6 +76,8 @@ void* atender_core(void* socket_core_ptr) {
             pthread_mutex_unlock(&ctx_quantum.mutex_flag);
             pthread_cancel(hilo_quantum); // si ya devolvió antes del quantum
             pthread_join(hilo_quantum, NULL);
+        } else if(g_algoritmo == ALGO_HRRN){
+            job->estimacion_proxima_rafaga = g_HRRN_alpha * job->ultimo_tiempo_real_de_ejecucion + (1-g_HRRN_alpha) * job->estimacion_proxima_rafaga;
         }
 
         if (contexto_devuelto == NULL) {
@@ -90,6 +92,7 @@ void* atender_core(void* socket_core_ptr) {
         }
 
         job->contexto = *contexto_devuelto;
+        job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
         codigo_operacion_e motivo = contexto_devuelto->motivo_del_desalojo;
         free(contexto_devuelto);
 

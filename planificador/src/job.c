@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "job.h"
+#include "planificador.h"
 
 const char* estado_to_string(estado_job_e estado) {
     switch (estado) {
@@ -22,6 +23,8 @@ t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
     job->cant_syscalls = 0;
     job->cant_page_faults = 0;
     job->cant_ready_a_exec = 0;
+    job->estimacion_proxima_rafaga = g_estimacion_inicial;
+    job->prioridad = 1;
 
     memset(&job->contexto, 0, sizeof(contexto_ejecucion_t));
     job->contexto.id_del_job = jid;
