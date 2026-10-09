@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/string.h>
+#include <unistd.h>
 #include <utils/utils.h>
 
 
@@ -151,7 +153,7 @@ void ejecutar_ciclo_de_instruccion(int socket_planificador, int socket_placa) {
             }
 
             // decode y execute
-            continuar = ejecutar_instruccion(contexto, instruccion);
+            continuar_ejecucion = ejecutar_instruccion(contexto, instruccion);
             free(instruccion);
         }
 
