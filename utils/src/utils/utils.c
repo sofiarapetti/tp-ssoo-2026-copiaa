@@ -119,8 +119,8 @@ contexto_ejecucion_t* recibir_contexto_por_red(int socket_origen) {
 }
 
 // tiempo (depende del programa, no de la hora del dia)
-int64_t obtener_tiempo_actual(void){
+double obtener_tiempo_actual(void){
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
 }

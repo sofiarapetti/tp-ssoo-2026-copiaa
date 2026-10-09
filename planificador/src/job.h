@@ -21,17 +21,23 @@ typedef struct {
 
     // Para HRRN
     double estimacion_proxima_rafaga; //(S+W)/W
-    int64_t tiempo_de_espera; // Hace cuanto esta en ready
-    int64_t ultimo_tiempo_real_de_ejecucion;
-    int64_t tiempo_de_ingreso_ready;
-    int64_t tiempo_de_ingreso_exec;
-    int64_t prioridad;
+    double tiempo_de_espera; // Hace cuanto esta en ready
+    double ultimo_tiempo_real_de_ejecucion;
+    double tiempo_de_ingreso_ready;
+    double tiempo_de_ingreso_exec;
+    double prioridad;
+    
+    double ingreso_a_new;
 
-
-    // Estadísticas mínimas
+    // Estadísticas mínimas (falta Tamaño máximo de memoria dinámica ocupada en un momento dado)
     uint32_t cant_syscalls;
     uint32_t cant_page_faults;
     uint32_t cant_ready_a_exec;
+
+    double tiempo_total_de_ejecucion;
+    double tiempo_total_en_ready;
+    double tiempo_de_espera_en_new;
+
 } t_job;
 
 const char* estado_to_string(estado_job_e estado);

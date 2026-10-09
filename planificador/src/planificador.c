@@ -58,6 +58,7 @@ uint32_t planificador_agregar_job_new(char* path_pseudocodigo) {
     uint32_t jid = g_proximo_jid++;
     t_job* job = job_crear(jid, path_pseudocodigo);
     list_add(cola_new, job);
+    job->ingreso_a_new = obtener_tiempo_actual();
     list_add(jobs_todos, job);
     pthread_mutex_unlock(&mutex_colas);
 
@@ -68,9 +69,13 @@ uint32_t planificador_agregar_job_new(char* path_pseudocodigo) {
 void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
     estado_job_e anterior = job->estado;
     job->estado = nuevo_estado;
-    log_info(logger_planificador, "## (%u) Pasa del estado %s al estado %s",
-             job->jid, estado_to_string(anterior), estado_to_string(nuevo_estado));
-
+    if(anterior == ESTADO_NEW && nuevo_estado == ESTADO_READY) {
+        job->tiempo_de_espera_en_new = obtener_tiempo_actual() - job->ingreso_a_new;
+    }
+    if(anterior == ESTADO_READY && nuevo_estado != ESTADO_READY){
+        job->tiempo_de_espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
+        job->tiempo_total_en_ready += job->tiempo_de_espera;
+    }
     if (nuevo_estado == ESTADO_READY){
         job->tiempo_de_ingreso_ready = obtener_tiempo_actual();
     } else if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
@@ -79,6 +84,16 @@ void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
     } else if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC){
         job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
     }
+    if(nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC){
+        job->tiempo_de_ingreso_exec = obtener_tiempo_actual();
+    }
+    if(nuevo_estado != ESTADO_EXEC && anterior == ESTADO_EXEC){
+        double tiempo_de_exec = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
+        job->tiempo_total_de_ejecucion += tiempo_de_exec;
+    }
+
+    log_info(logger_planificador, "## (%u) Pasa del estado %s al estado %s",
+             job->jid, estado_to_string(anterior), estado_to_string(nuevo_estado));
     
 }
 
@@ -106,10 +121,12 @@ void* hilo_largo_plazo(void* arg) {
 // ---------- CORTO PLAZO ----------
 
 static void calcular_prioridad(t_job* job){
-    double espera = (double)(obtener_tiempo_actual() - job->tiempo_de_ingreso_ready);
+    double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
     double estimacion = job->estimacion_proxima_rafaga;
     if(estimacion > 0.0)
     job->prioridad = (espera + estimacion) / estimacion;
+    log_info(logger_planificador, "## (%u) - Prioridad HRRN calculada: %.2f - Estimación próxima ráfaga: %.2f", 
+         job->jid, job->prioridad, job->estimacion_proxima_rafaga);
 }
 
 static bool comparador_prioridad(void* a, void*b){
@@ -150,10 +167,12 @@ t_job* planificador_obtener_siguiente_job() {
 void planificador_finalizar_job(t_job* job, const char* motivo) {
     planificador_cambiar_estado(job, ESTADO_EXIT);
 
+
+    //falta Tamaño máximo de memoria dinámica ocupada en un momento dado
     log_info(logger_planificador,
         "## (%u) finalizó su ejecución con motivo de %s. Estadísticas: "
-        "syscalls=%u, page_faults=%u, ready_a_exec=%u",
-        job->jid, motivo, job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
+        "Tiempo total de ejecución=%f, Tiempo acumulado de espera=%f, Tiempo acumulado para ingresa=%f, syscalls=%u, page_faults=%u, ready_a_exec=%u, ",
+        job->jid, motivo, job->tiempo_total_de_ejecucion, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
 
     pthread_mutex_lock(&mutex_colas);
     list_remove_element(jobs_exec, job);
