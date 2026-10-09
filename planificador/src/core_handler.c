@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <string.h>
 #include "core_handler.h"
 #include "planificador.h"
 
@@ -27,7 +28,21 @@ static void* temporizador_quantum(void* arg) {
     return NULL;
 }
 
+static void atender_syscall_no_bloqueante(int socket_core, t_job* job, contexto_ejecucion_t* ctx) {
+    char buffer[256];
+    strncpy(buffer, ctx->parametros_de_la_syscall, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    char* resto = NULL;
+    char* nombre = strtok_r(buffer, " ", &resto);
 
+    job->cant_syscalls++;
+    log_info(logger_planificador, "## (%u) - Solicitó syscall: %s", job->jid, nombre ? nombre : "");
+
+    uint32_t respuesta = 0;
+    if (nombre && strcmp(nombre, "INIT_JOB") == 0 && resto && *resto)
+        respuesta = planificador_agregar_job_new(resto);
+    enviar_paquete_seguro(socket_core, &respuesta, sizeof(uint32_t));
+}
 
 void* atender_core(void* socket_core_ptr) {
     int socket_core = *(int*)socket_core_ptr;
