@@ -7,6 +7,8 @@ algoritmo_e g_algoritmo;
 int g_rr_quantum;
 int g_grado_multiprogramacion;
 uint32_t g_proximo_jid = 0;
+double g_estimacion_inicial;
+double g_HRRN_alpha;
 
 t_list* cola_new;
 t_list* cola_ready;
@@ -14,6 +16,7 @@ t_list* jobs_exec;
 t_list* jobs_todos;
 
 pthread_mutex_t mutex_colas;
+pthread_mutex_t mutex_placa;
 sem_t sem_hay_ready;
 sem_t sem_hay_cupo_multiprog;
 
@@ -31,6 +34,7 @@ void planificador_inicializar(t_config* config) {
     jobs_todos = list_create();
 
     pthread_mutex_init(&mutex_colas, NULL);
+    pthread_mutex_init(&mutex_placa, NULL);
     sem_init(&sem_hay_ready, 0, 0);
 
     g_algoritmo = parsear_algoritmo(config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
@@ -78,10 +82,12 @@ void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
     }
     if (nuevo_estado == ESTADO_READY){
         job->tiempo_de_ingreso_ready = obtener_tiempo_actual();
-    } else if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
+    }
+    if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
         job->cant_ready_a_exec++;
         job->tiempo_de_ingreso_exec = obtener_tiempo_actual();
-    } else if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC){
+    }
+    if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC){
         job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
     }
     if(nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC){
@@ -98,6 +104,22 @@ void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
 }
 
 // ---------- LARGO PLAZO ----------
+static void placa_crear_job(t_job* job) {
+    if (fd_conexion_placa < 0) return;
+
+    codigo_operacion_e operacion = ENVIAR_NUEVO_JOB;
+    uint32_t tam_path = strlen(job->path_pseudocodigo) + 1;
+    uint32_t ack = 0;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &job->jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &tam_path, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, job->path_pseudocodigo, tam_path);
+    recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    pthread_mutex_unlock(&mutex_placa);
+}
+
 void* hilo_largo_plazo(void* arg) {
     while (1) {
         sem_wait(&sem_hay_cupo_multiprog); 
@@ -109,6 +131,9 @@ void* hilo_largo_plazo(void* arg) {
             pthread_mutex_lock(&mutex_colas);
         }
         t_job* job = list_remove(cola_new, 0);
+        pthread_mutex_unlock(&mutex_colas);
+        placa_crear_job(job);
+        pthread_mutex_lock(&mutex_colas);
         planificador_cambiar_estado(job, ESTADO_READY);
         list_add(cola_ready, job);
         pthread_mutex_unlock(&mutex_colas);
@@ -121,6 +146,13 @@ void* hilo_largo_plazo(void* arg) {
 // ---------- CORTO PLAZO ----------
 
 static void calcular_prioridad(t_job* job){
+    double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
+    double estimacion = job->estimacion_proxima_rafaga;
+    if(estimacion > 0.0)
+    job->prioridad = (espera + estimacion) / estimacion;
+}
+
+void calcular_prioridad_debug(t_job* job){
     double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
     double estimacion = job->estimacion_proxima_rafaga;
     if(estimacion > 0.0)

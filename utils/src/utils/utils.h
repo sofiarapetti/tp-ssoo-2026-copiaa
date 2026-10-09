@@ -22,7 +22,8 @@ typedef enum {
     PEDIR_MARCO_A_PLACA,
     LEER_DE_MEMORIA,
     ESCRIBIR_EN_MEMORIA,
-    LIBERAR_PAGINAS
+    LIBERAR_PAGINAS,
+    SYSCALL_NO_BLOQUEANTE
 } codigo_operacion_e;
 
 //regs de cpu
@@ -48,5 +49,7 @@ int enviar_paquete_seguro(int socket_destino, void* paquete, size_t tamanio_paqu
 int recibir_paquete_seguro(int socket_origen, void* buffer_destino, size_t tamanio_paquete);
 void enviar_contexto_por_red(int socket_destino, contexto_ejecucion_t* contexto_a_enviar);
 contexto_ejecucion_t* recibir_contexto_por_red(int socket_origen);
+
+double obtener_tiempo_actual(void);
 
 #endif

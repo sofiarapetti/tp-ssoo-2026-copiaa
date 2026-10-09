@@ -6,6 +6,7 @@
 #include <utils/utils.h>
 #include "planificador.h"
 #include "core_handler.h"
+#include <signal.h>
 
 t_log* logger_planificador;
 t_config* config_planificador;
@@ -14,6 +15,7 @@ int fd_conexion_placa = -1;
 int fd_conexion_storage = -1;
 
 int main(int argc, char* argv[]) {
+    signal(SIGPIPE, SIG_IGN);
     if (argc < 3) {
         printf("Uso: ./bin/planificador [Archivo Config] [Path Job Inicial]\n");
         return EXIT_FAILURE;

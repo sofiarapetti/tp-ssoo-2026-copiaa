@@ -25,19 +25,22 @@ extern t_list* jobs_exec;
 extern t_list* jobs_todos;  
 
 extern pthread_mutex_t mutex_colas;
+extern pthread_mutex_t mutex_placa;
 extern sem_t sem_hay_ready;
 extern sem_t sem_hay_cupo_multiprog;
 
 extern t_log* logger_planificador;
 extern t_config* config_planificador;
+extern int fd_conexion_placa;
+extern int fd_conexion_storage;
 
 void planificador_inicializar(t_config* config);
 uint32_t planificador_agregar_job_new(char* path_pseudocodigo);
-void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado);
 t_job* planificador_buscar_job(uint32_t jid);
+void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado);
 
 void* hilo_largo_plazo(void* arg);
-void* hilo_corto_plazo(void* arg);
+t_job* planificador_obtener_siguiente_job(void);
 
 void planificador_finalizar_job(t_job* job, const char* motivo);
 void planificador_recibir_syscall_bloqueante(t_job* job, codigo_operacion_e motivo);
