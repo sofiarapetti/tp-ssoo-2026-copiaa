@@ -23,7 +23,9 @@ typedef enum {
     LEER_DE_MEMORIA,
     ESCRIBIR_EN_MEMORIA,
     LIBERAR_PAGINAS,
-    SYSCALL_NO_BLOQUEANTE
+    SYSCALL_NO_BLOQUEANTE,
+    EJECUTAR_JOB,
+    RESPUESTA_SYSCALL
 } codigo_operacion_e;
 
 //regs de cpu

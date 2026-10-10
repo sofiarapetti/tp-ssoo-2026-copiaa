@@ -73,10 +73,47 @@ char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc)
 // ---------------------------------------------------------------
 // INIT_JOB (syscall NO bloqueante): el Core espera la respuesta y sigue
 // ---------------------------------------------------------------
-// Protocolo (igual a core_handler.c del Planificador):
-//   Core -> Planificador: contexto completo con motivo SYSCALL_NO_BLOQUEANTE
+// Protocolo Planificador -> Core: todo mensaje empieza con un codigo_operacion_e
+//   EJECUTAR_JOB       + contexto completo
+//   FIN_DE_QUANTUM     (sin datos)
+//   RESPUESTA_SYSCALL  + uint32_t
+// Así una interrupción atrasada nunca se confunde con un contexto o una respuesta.
+
+// Si una interrupción llega mientras esperamos otra cosa, se guarda acá
+// para que el Check Interrupt la vea.
+static int interrupcion_pendiente = 0;
+
+static contexto_ejecucion_t* esperar_job(int sock) {
+    codigo_operacion_e op;
+    while (recibir_paquete_seguro(sock, &op, sizeof(codigo_operacion_e)) > 0) {
+        if (op == EJECUTAR_JOB) {
+            interrupcion_pendiente = 0;
+            return recibir_contexto_por_red(sock);
+        }
+        // FIN_DE_QUANTUM sin Job en ejecución: interrupción atrasada, se descarta
+    }
+    return NULL;
+}
+
+static void esperar_respuesta_syscall(int sock) {
+    codigo_operacion_e op;
+    while (recibir_paquete_seguro(sock, &op, sizeof(codigo_operacion_e)) > 0) {
+        if (op == FIN_DE_QUANTUM) {
+            interrupcion_pendiente = 1;   // era para el Job actual: se atiende después
+            continue;
+        }
+        if (op == RESPUESTA_SYSCALL) {
+            uint32_t valor = 0;
+            recibir_paquete_seguro(sock, &valor, sizeof(uint32_t));
+            return;
+        }
+    }
+}
+
+
+//   Core -> Planificador: contexto con motivo SYSCALL_NO_BLOQUEANTE
 //                         y parametros_de_la_syscall = "INIT_JOB <archivo>"
-//   Planificador -> Core: uint32_t (JID del Job creado)
+//   Planificador -> Core: RESPUESTA_SYSCALL + uint32_t (JID del Job creado)
 static void syscall_init_job(int socket_planificador, contexto_ejecucion_t* contexto, char* archivo) {
     contexto->motivo_del_desalojo = SYSCALL_NO_BLOQUEANTE;
     snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall),
@@ -84,16 +121,12 @@ static void syscall_init_job(int socket_planificador, contexto_ejecucion_t* cont
 
     enviar_contexto_por_red(socket_planificador, contexto);
 
-    uint32_t jid_nuevo = 0;
-    recibir_paquete_seguro(socket_planificador, &jid_nuevo, sizeof(uint32_t));
+    esperar_respuesta_syscall(socket_planificador);
 
     contexto->parametros_de_la_syscall[0] = '\0';
 }
 
-// ---------------------------------------------------------------
 // DECODE + EXECUTE
-// Devuelve 1 si el Job puede seguir en este Core, 0 si hay que devolverlo
-// ---------------------------------------------------------------
 int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador, char* instruccion_raw) {
     char** tokens = string_split(instruccion_raw, " ");
     char* op = tokens[0];
@@ -164,11 +197,11 @@ int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador
     return continuar;
 }
 
-// ---------------------------------------------------------------
-// CHECK INTERRUPT
-// Mira sin bloquear si el Planificador mandó FIN_DE_QUANTUM por el socket
-// ---------------------------------------------------------------
 static int hay_interrupcion(int socket_planificador) {
+    if (interrupcion_pendiente) {
+        interrupcion_pendiente = 0;
+        return 1;
+    }
     codigo_operacion_e cod;
     ssize_t n = recv(socket_planificador, &cod, sizeof(codigo_operacion_e), MSG_DONTWAIT | MSG_PEEK);
     if (n == (ssize_t) sizeof(codigo_operacion_e) && cod == FIN_DE_QUANTUM) {
@@ -178,14 +211,14 @@ static int hay_interrupcion(int socket_planificador) {
     return 0;
 }
 
-// ---------------------------------------------------------------
+
 // CICLO DE INSTRUCCIÓN
-// ---------------------------------------------------------------
+
 void ejecutar_ciclo_de_instruccion(int socket_planificador, int socket_placa) {
     while (1) {
         log_info(logger_core, "Esperando contexto de ejecucion desde el Planificador...");
 
-        contexto_ejecucion_t* contexto = recibir_contexto_por_red(socket_planificador);
+        contexto_ejecucion_t* contexto = esperar_job(socket_planificador);
         if (contexto == NULL) {
             log_error(logger_core, "Planificador desconectado o error en recepcion de contexto.");
             break;
@@ -223,9 +256,9 @@ void ejecutar_ciclo_de_instruccion(int socket_planificador, int socket_placa) {
     }
 }
 
-// ---------------------------------------------------------------
+
 // MAIN
-// ---------------------------------------------------------------
+
 int main(int argc, char* argv[]) {
     if (argc < 3) {
         printf("Uso: ./bin/core [Archivo Config] [Identificador]\n");
