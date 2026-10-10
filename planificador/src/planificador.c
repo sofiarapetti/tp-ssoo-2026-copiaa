@@ -116,7 +116,7 @@ static void placa_crear_job(t_job* job) {
     enviar_paquete_seguro(fd_conexion_placa, &job->jid, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_placa, &tam_path, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_placa, job->path_pseudocodigo, tam_path);
-    recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t)); 
     pthread_mutex_unlock(&mutex_placa);
 }
 

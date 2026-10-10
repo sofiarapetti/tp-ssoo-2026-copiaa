@@ -1,16 +1,21 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <commons/string.h>
-#include <unistd.h>
 #include <utils/utils.h>
-
 
 t_log* logger_core;
 t_config* config_core;
 
+// ---------------------------------------------------------------
+// Registros
+// ---------------------------------------------------------------
 uint32_t* obtener_registro(registros_cpu_t* regs, char* nombre_reg) {
+    if (nombre_reg == NULL) return NULL;
     if (strcmp(nombre_reg, "AX") == 0) return &(regs->registro_ax);
     if (strcmp(nombre_reg, "BX") == 0) return &(regs->registro_bx);
     if (strcmp(nombre_reg, "CX") == 0) return &(regs->registro_cx);
@@ -27,13 +32,21 @@ uint32_t* obtener_registro(registros_cpu_t* regs, char* nombre_reg) {
     return NULL;
 }
 
-char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc) {
+// El valor puede ser el nombre de un registro o un número
+static uint32_t obtener_valor(registros_cpu_t* regs, char* token) {
+    uint32_t* reg = obtener_registro(regs, token);
+    if (reg != NULL) return *reg;
+    return (uint32_t) strtoul(token, NULL, 10);
+}
 
-    log_info(logger_core, "## JID: <%u> - FETCH - Program Counter: <%u>", jid, pc);
+// ---------------------------------------------------------------
+// FETCH
+// ---------------------------------------------------------------
+char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc) {
+    log_info(logger_core, "## JID: %u - FETCH - Program Counter: %u", jid, pc);
 
     codigo_operacion_e cop = PEDIR_INSTRUCCION_A_PLACA;
-    
-    // enviar solicitud
+
     if (enviar_paquete_seguro(socket_placa, &cop, sizeof(codigo_operacion_e)) <= 0 ||
         enviar_paquete_seguro(socket_placa, &jid, sizeof(uint32_t)) <= 0 ||
         enviar_paquete_seguro(socket_placa, &pc, sizeof(uint32_t)) <= 0) {
@@ -41,7 +54,6 @@ char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc)
         return NULL;
     }
 
-    // recibir tamaño de la instrucción
     uint32_t tam_instruccion = 0;
     if (recibir_paquete_seguro(socket_placa, &tam_instruccion, sizeof(uint32_t)) <= 0) {
         log_error(logger_core, "Error al recibir tamano de la instruccion desde Placa");
@@ -55,114 +67,165 @@ char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc)
         return NULL;
     }
     instruccion[tam_instruccion] = '\0';
-
     return instruccion;
 }
 
-int ejecutar_instruccion(contexto_ejecucion_t* contexto, char* instruccion_raw) {
-    // Separar por espacios
+// ---------------------------------------------------------------
+// INIT_JOB (syscall NO bloqueante): el Core espera la respuesta y sigue
+// ---------------------------------------------------------------
+// Protocolo (igual a core_handler.c del Planificador):
+//   Core -> Planificador: contexto completo con motivo SYSCALL_NO_BLOQUEANTE
+//                         y parametros_de_la_syscall = "INIT_JOB <archivo>"
+//   Planificador -> Core: uint32_t (JID del Job creado)
+static void syscall_init_job(int socket_planificador, contexto_ejecucion_t* contexto, char* archivo) {
+    contexto->motivo_del_desalojo = SYSCALL_NO_BLOQUEANTE;
+    snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall),
+             "INIT_JOB %s", archivo);
+
+    enviar_contexto_por_red(socket_planificador, contexto);
+
+    uint32_t jid_nuevo = 0;
+    recibir_paquete_seguro(socket_planificador, &jid_nuevo, sizeof(uint32_t));
+
+    contexto->parametros_de_la_syscall[0] = '\0';
+}
+
+// ---------------------------------------------------------------
+// DECODE + EXECUTE
+// Devuelve 1 si el Job puede seguir en este Core, 0 si hay que devolverlo
+// ---------------------------------------------------------------
+int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador, char* instruccion_raw) {
     char** tokens = string_split(instruccion_raw, " ");
     char* op = tokens[0];
+    registros_cpu_t* regs = &(contexto->registros);
 
     char parametros_log[128] = "";
-    int i = 1;
-    while (tokens[i] != NULL) {
-        strcat(parametros_log, tokens[i]);
-        if (tokens[i + 1] != NULL) strcat(parametros_log, " ");
-        i++;
+    for (int i = 1; tokens[i] != NULL; i++) {
+        size_t usado = strlen(parametros_log);
+        snprintf(parametros_log + usado, sizeof(parametros_log) - usado, "%s%s",
+                 (i > 1) ? " " : "", tokens[i]);
     }
 
-    
-    log_info(logger_core, "## JID: <%u> - Ejecutando: <%s> - <%s>", 
+    log_info(logger_core, "## JID: %u - Ejecutando: %s - %s",
              contexto->id_del_job, op, parametros_log);
 
-    int continuar_ejecucion = 1;
+    int continuar = 1;
 
     if (strcmp(op, "NOOP") == 0) {
-        contexto->registros.program_counter++;
-    } 
+        regs->program_counter++;
+    }
     else if (strcmp(op, "SET") == 0) {
-        uint32_t* reg = obtener_registro(&(contexto->registros), tokens[1]);
-        uint32_t valor = (uint32_t) atoi(tokens[2]);
+        uint32_t* reg = obtener_registro(regs, tokens[1]);
+        uint32_t valor = obtener_valor(regs, tokens[2]);
         if (reg != NULL) *reg = valor;
-        contexto->registros.program_counter++;
-    } 
+        regs->program_counter++;
+    }
     else if (strcmp(op, "SUM") == 0) {
-        uint32_t* reg_dest = obtener_registro(&(contexto->registros), tokens[1]);
-        uint32_t* reg_orig = obtener_registro(&(contexto->registros), tokens[2]);
-        if (reg_dest != NULL && reg_orig != NULL) {
-            *reg_dest = *reg_dest + *reg_orig;
-        }
-        contexto->registros.program_counter++;
-    } 
+        uint32_t* reg = obtener_registro(regs, tokens[1]);
+        uint32_t valor = obtener_valor(regs, tokens[2]);
+        if (reg != NULL) *reg += valor;
+        regs->program_counter++;
+    }
     else if (strcmp(op, "SUB") == 0) {
-        uint32_t* reg_dest = obtener_registro(&(contexto->registros), tokens[1]);
-        uint32_t* reg_orig = obtener_registro(&(contexto->registros), tokens[2]);
-        if (reg_dest != NULL && reg_orig != NULL) {
-            *reg_dest = *reg_dest - *reg_orig;
-        }
-        contexto->registros.program_counter++;
-    } 
+        uint32_t* reg = obtener_registro(regs, tokens[1]);
+        uint32_t valor = obtener_valor(regs, tokens[2]);
+        if (reg != NULL) *reg -= valor;
+        regs->program_counter++;
+    }
     else if (strcmp(op, "JNZ") == 0) {
-        uint32_t* reg = obtener_registro(&(contexto->registros), tokens[1]);
-        uint32_t pc_destino = (uint32_t) atoi(tokens[2]);
+        uint32_t* reg = obtener_registro(regs, tokens[1]);
+        uint32_t destino = (uint32_t) strtoul(tokens[2], NULL, 10);
         if (reg != NULL && *reg != 0) {
-            contexto->registros.program_counter = pc_destino;
+            regs->program_counter = destino;   // PC modificado: no se suma 1
         } else {
-            contexto->registros.program_counter++;
+            regs->program_counter++;
         }
-    } 
+    }
+    else if (strcmp(op, "INIT_JOB") == 0) {
+        regs->program_counter++;
+        syscall_init_job(socket_planificador, contexto, tokens[1]);
+        // No bloquea: el Job sigue ejecutando en este Core
+    }
     else if (strcmp(op, "EXIT") == 0) {
-        contexto->registros.program_counter++;
+        regs->program_counter++;
         contexto->motivo_del_desalojo = SYSCALL_BLOQUEANTE;
         snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall), "EXIT");
-        continuar_ejecucion = 0;
-    } 
+        continuar = 0;
+    }
     else {
-        // En caso de que se solicite otra Syscall no matemática
-        contexto->registros.program_counter++;
+        // Resto de las syscalls (todavía no implementadas en el Planificador)
+        regs->program_counter++;
         contexto->motivo_del_desalojo = SYSCALL_BLOQUEANTE;
         snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall), "%s", op);
-        continuar_ejecucion = 0;
+        continuar = 0;
     }
 
     string_array_destroy(tokens);
-    return continuar_ejecucion;
+    return continuar;
 }
 
+// ---------------------------------------------------------------
+// CHECK INTERRUPT
+// Mira sin bloquear si el Planificador mandó FIN_DE_QUANTUM por el socket
+// ---------------------------------------------------------------
+static int hay_interrupcion(int socket_planificador) {
+    codigo_operacion_e cod;
+    ssize_t n = recv(socket_planificador, &cod, sizeof(codigo_operacion_e), MSG_DONTWAIT | MSG_PEEK);
+    if (n == (ssize_t) sizeof(codigo_operacion_e) && cod == FIN_DE_QUANTUM) {
+        recv(socket_planificador, &cod, sizeof(codigo_operacion_e), MSG_WAITALL); // consumir
+        return 1;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------
+// CICLO DE INSTRUCCIÓN
+// ---------------------------------------------------------------
 void ejecutar_ciclo_de_instruccion(int socket_planificador, int socket_placa) {
     while (1) {
         log_info(logger_core, "Esperando contexto de ejecucion desde el Planificador...");
-        
-        // espera recibir el contexto asignado a este Core
+
         contexto_ejecucion_t* contexto = recibir_contexto_por_red(socket_planificador);
         if (contexto == NULL) {
             log_error(logger_core, "Planificador desconectado o error en recepcion de contexto.");
             break;
         }
 
-        int continuar_ejecucion = 1;
-
-        while (continuar_ejecucion) {
-            // fetch
-            char* instruccion = solicitar_instruccion_a_placa(socket_placa, contexto->id_del_job, contexto->registros.program_counter);
+        int continuar = 1;
+        while (continuar) {
+            // FETCH
+            char* instruccion = solicitar_instruccion_a_placa(
+                socket_placa, contexto->id_del_job, contexto->registros.program_counter);
             if (instruccion == NULL) {
-                log_error(logger_core, "Error en Fetch de instruccion. Desalojando Job.");
-                contexto->motivo_del_desalojo = ERROR_PAGE_FAULT;
+                log_error(logger_core, "Error en Fetch. Se finaliza el Job.");
+                // El Planificador solo entiende SYSCALL_BLOQUEANTE y FIN_DE_QUANTUM
+                contexto->motivo_del_desalojo = SYSCALL_BLOQUEANTE;
+                snprintf(contexto->parametros_de_la_syscall,
+                         sizeof(contexto->parametros_de_la_syscall), "EXIT");
                 break;
             }
 
-            // decode y execute
-            continuar_ejecucion = ejecutar_instruccion(contexto, instruccion);
+            // DECODE + EXECUTE
+            continuar = ejecutar_instruccion(contexto, socket_planificador, instruccion);
             free(instruccion);
+
+            // CHECK INTERRUPT (solo si el Job sigue en este Core)
+            if (continuar && hay_interrupcion(socket_planificador)) {
+                log_info(logger_core, "## Interrupción recibida");
+                contexto->motivo_del_desalojo = FIN_DE_QUANTUM;
+                contexto->parametros_de_la_syscall[0] = '\0';
+                continuar = 0;
+            }
         }
 
-        // devuelve contexto al Planificador
         enviar_contexto_por_red(socket_planificador, contexto);
         free(contexto);
     }
 }
 
+// ---------------------------------------------------------------
+// MAIN
+// ---------------------------------------------------------------
 int main(int argc, char* argv[]) {
     if (argc < 3) {
         printf("Uso: ./bin/core [Archivo Config] [Identificador]\n");
@@ -184,7 +247,10 @@ int main(int argc, char* argv[]) {
     char* ip_placa = config_get_string_value(config_core, "IP_PLACA");
     char* puerto_placa = config_get_string_value(config_core, "PUERTO_PLACA");
 
-    // Conexión a Planificador
+    char presentacion[] = "Core";
+    uint32_t tam_presentacion = sizeof(presentacion);
+
+    // Conexión al Planificador
     int socket_planificador = conectar_a_servidor(ip_planificador, puerto_planificador);
     if (socket_planificador < 0) {
         log_error(logger_core, "Error al conectar con el Planificador");
@@ -192,28 +258,11 @@ int main(int argc, char* argv[]) {
         log_destroy(logger_core);
         return EXIT_FAILURE;
     }
-        char presentacion[] = "Core";
-        uint32_t tam_presentacion = sizeof(presentacion);
-        enviar_paquete_seguro(socket_planificador, &tam_presentacion,sizeof(uint32_t));
-        enviar_paquete_seguro(socket_planificador,presentacion, tam_presentacion);
-        log_info(logger_core, "## Conectado a Planificador exitosamente");
-    
-    // Prueba de envío de paquete serializado
-    /* codigo_operacion_e codigo_test = MENSAJE_HANDSHAKE;
-    char mensaje_prueba[] = "Test Serializacion Checkpoint 1 OK";
-    uint32_t tam_payload = strlen(mensaje_prueba) + 1;
+    enviar_paquete_seguro(socket_planificador, &tam_presentacion, sizeof(uint32_t));
+    enviar_paquete_seguro(socket_planificador, presentacion, tam_presentacion);
+    log_info(logger_core, "## Conectado a Planificador exitosamente");
 
-    if (enviar_paquete_seguro(socket_planificador, &codigo_test, sizeof(codigo_operacion_e)) > 0 &&
-        enviar_paquete_seguro(socket_planificador, &tam_payload, sizeof(uint32_t)) > 0 &&
-        enviar_paquete_seguro(socket_planificador, mensaje_prueba, tam_payload) > 0) {
-        
-        log_info(logger_core, "Paquete de prueba enviado con exito (%u bytes).", tam_payload);
-    } else {
-        log_error(logger_core, "Fallo al enviar paquete de prueba.");
-    } */
-
-
-    // Conexión a Placa
+    // Conexión a la Placa
     int socket_placa = conectar_a_servidor(ip_placa, puerto_placa);
     if (socket_placa < 0) {
         log_error(logger_core, "Error al conectar con la Placa");
@@ -222,28 +271,15 @@ int main(int argc, char* argv[]) {
         log_destroy(logger_core);
         return EXIT_FAILURE;
     }
- 
-        enviar_paquete_seguro(socket_placa, &tam_presentacion,sizeof(uint32_t));
-        enviar_paquete_seguro(socket_placa, presentacion, tam_presentacion);
-        log_info(logger_core, "## Conectado a Placa exitosamente");
-        ejecutar_ciclo_de_instruccion(socket_planificador, socket_placa);
+    enviar_paquete_seguro(socket_placa, &tam_presentacion, sizeof(uint32_t));
+    enviar_paquete_seguro(socket_placa, presentacion, tam_presentacion);
+    log_info(logger_core, "## Conectado a Placa exitosamente");
 
-        // Limpieza
-        close(socket_planificador);
-        close(socket_placa);
-        config_destroy(config_core);
-        log_destroy(logger_core);
+    ejecutar_ciclo_de_instruccion(socket_planificador, socket_placa);
 
-        return EXIT_SUCCESS;
-
-    // Prueba de envio de paquete serializado a Placa 
-    /*
-    if (enviar_paquete_seguro(socket_placa, &codigo_test, sizeof(codigo_operacion_e)) > 0 &&
-        enviar_paquete_seguro(socket_placa, &tam_payload,sizeof(uint32_t))>0  &&
-        enviar_paquete_seguro(socket_placa, mensaje_prueba, tam_payload) > 0) {
-         
-        log_info(logger_core, "Paquete de prueba enviado a Placa con exito (%u bytes).", tam_payload);
-    }else{
-        log_error(logger_core, "Fallo al enviar paquete de prueba a Placa.");
-    } */
+    close(socket_planificador);
+    close(socket_placa);
+    config_destroy(config_core);
+    log_destroy(logger_core);
+    return EXIT_SUCCESS;
 }
