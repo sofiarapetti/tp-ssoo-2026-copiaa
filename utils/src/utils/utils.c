@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 #include <netdb.h>
 #include <arpa/inet.h>
+#include <time.h>
 
 #include "utils.h"
 
@@ -115,4 +116,11 @@ contexto_ejecucion_t* recibir_contexto_por_red(int socket_origen) {
     
     free(paquete_crudo);
     return contexto_recibido;
+}
+
+// tiempo (depende del programa, no de la hora del dia)
+double obtener_tiempo_actual(void){
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
 }

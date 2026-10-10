@@ -1,0 +1,163 @@
+#include <stdlib.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <string.h>
+#include "core_handler.h"
+#include "planificador.h"
+
+typedef struct {
+    int socket;
+    int job_liberado;
+    pthread_mutex_t mutex_flag;   // protege el flag Y las escrituras al socket
+} contexto_hilo_core_t;
+
+static void* temporizador_quantum(void* arg) {
+    contexto_hilo_core_t* ctx = (contexto_hilo_core_t*) arg;
+    usleep(g_rr_quantum * 1000);
+
+    pthread_mutex_lock(&ctx->mutex_flag);
+    if (!ctx->job_liberado) {
+        codigo_operacion_e interrupcion = FIN_DE_QUANTUM;
+        enviar_paquete_seguro(ctx->socket, &interrupcion, sizeof(codigo_operacion_e));
+    }
+    pthread_mutex_unlock(&ctx->mutex_flag);
+    return NULL;
+}
+
+static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
+    char buffer[256];
+    strncpy(buffer, ctx->parametros_de_la_syscall, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    char* resto = NULL;
+    char* nombre = strtok_r(buffer, " ", &resto);
+
+    job->cant_syscalls++;
+    log_info(logger_planificador, "## (%u) - Solicitó syscall: %s", job->jid, nombre ? nombre : "");
+
+    uint32_t respuesta = 0;
+    if (nombre && strcmp(nombre, "INIT_JOB") == 0 && resto && *resto)
+        respuesta = planificador_agregar_job_new(resto);
+
+    char paquete[sizeof(codigo_operacion_e) + sizeof(uint32_t)];
+    codigo_operacion_e op = RESPUESTA_SYSCALL;
+    memcpy(paquete, &op, sizeof(codigo_operacion_e));
+    memcpy(paquete + sizeof(codigo_operacion_e), &respuesta, sizeof(uint32_t));
+
+    pthread_mutex_lock(&cx->mutex_flag);
+    enviar_paquete_seguro(cx->socket, paquete, sizeof(paquete));
+    pthread_mutex_unlock(&cx->mutex_flag);
+}
+
+void* atender_core(void* socket_core_ptr) {
+    int socket_core = *(int*)socket_core_ptr;
+    free(socket_core_ptr);
+
+    
+    uint32_t tam_nombre = 0;
+    if (recibir_paquete_seguro(socket_core, &tam_nombre, sizeof(uint32_t)) > 0) {
+        char* nombre_modulo = malloc(tam_nombre);
+        if (recibir_paquete_seguro(socket_core, nombre_modulo, tam_nombre) > 0) {
+            log_info(logger_planificador, "## Módulo: %s", nombre_modulo);
+        }
+        free(nombre_modulo);
+    }
+
+    while (1) {
+        
+        t_job* job = planificador_obtener_siguiente_job();
+        if (job == NULL) break;
+
+        job->socket_core_asignado = socket_core;
+        planificador_cambiar_estado(job, ESTADO_EXEC);
+
+        pthread_mutex_lock(&mutex_colas);
+        list_add(jobs_exec, job);
+        pthread_mutex_unlock(&mutex_colas);
+
+        codigo_operacion_e op_ejecutar = EJECUTAR_JOB;
+        enviar_paquete_seguro(socket_core, &op_ejecutar, sizeof(codigo_operacion_e));
+        enviar_contexto_por_red(socket_core, &job->contexto);
+
+        
+        contexto_hilo_core_t ctx_quantum;
+        ctx_quantum.socket = socket_core;
+        ctx_quantum.job_liberado = 0;
+        pthread_mutex_init(&ctx_quantum.mutex_flag, NULL);
+
+        pthread_t hilo_quantum;
+        if (g_algoritmo == ALGO_RR) {
+        pthread_create(&hilo_quantum, NULL, temporizador_quantum, &ctx_quantum);
+} 
+
+        
+        contexto_ejecucion_t* contexto_devuelto;
+        while ((contexto_devuelto = recibir_contexto_por_red(socket_core)) != NULL &&contexto_devuelto->motivo_del_desalojo == SYSCALL_NO_BLOQUEANTE) {
+        atender_syscall_no_bloqueante(&ctx_quantum, job, contexto_devuelto);
+        free(contexto_devuelto);
+        }
+
+        pthread_mutex_lock(&ctx_quantum.mutex_flag);
+        ctx_quantum.job_liberado = 1;
+        pthread_mutex_unlock(&ctx_quantum.mutex_flag);
+
+        if (g_algoritmo == ALGO_RR) {
+         pthread_cancel(hilo_quantum);
+         pthread_join(hilo_quantum, NULL);
+}
+        pthread_mutex_destroy(&ctx_quantum.mutex_flag);
+        
+
+        if (contexto_devuelto == NULL) {
+            
+            pthread_mutex_lock(&mutex_colas);
+            list_remove_element(jobs_exec, job);
+            planificador_cambiar_estado(job, ESTADO_READY);
+            list_add(cola_ready, job);
+            pthread_mutex_unlock(&mutex_colas);
+            sem_post(&sem_hay_ready);
+            break; 
+        }
+
+        job->contexto = *contexto_devuelto;
+        job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
+        if(g_algoritmo == ALGO_HRRN){
+            job->estimacion_proxima_rafaga = g_HRRN_alpha * job->ultimo_tiempo_real_de_ejecucion + (1-g_HRRN_alpha) * job->estimacion_proxima_rafaga;
+        }
+        codigo_operacion_e motivo = contexto_devuelto->motivo_del_desalojo;
+        free(contexto_devuelto);
+
+        pthread_mutex_lock(&mutex_colas);
+        list_remove_element(jobs_exec, job);
+        pthread_mutex_unlock(&mutex_colas);
+
+        
+        if (motivo == SYSCALL_BLOQUEANTE) {
+            job->cant_syscalls++;
+            log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
+                     job->jid, job->contexto.parametros_de_la_syscall);
+
+
+            if (strcmp(job->contexto.parametros_de_la_syscall, "EXIT") == 0) {
+                planificador_finalizar_job(job, "EXIT");
+            } else {
+                planificador_cambiar_estado(job, ESTADO_READY);
+                pthread_mutex_lock(&mutex_colas);
+                list_add(cola_ready, job);
+                pthread_mutex_unlock(&mutex_colas);
+                sem_post(&sem_hay_ready);
+            }
+        } else if (motivo == FIN_DE_QUANTUM) {
+            log_info(logger_planificador, "## (%u) - Desalojado por fin de quantum", job->jid);
+            planificador_cambiar_estado(job, ESTADO_READY);
+            pthread_mutex_lock(&mutex_colas);
+            list_add(cola_ready, job); // al final de la cola
+            pthread_mutex_unlock(&mutex_colas);
+            sem_post(&sem_hay_ready);
+        }
+
+        job->socket_core_asignado = -1;
+    }
+
+    close(socket_core);
+    return NULL;
+}
