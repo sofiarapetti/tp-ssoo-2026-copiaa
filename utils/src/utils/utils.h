@@ -3,13 +3,20 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <netdb.h>
+#include <string.h>
+#include <pthread.h>
 #include <commons/log.h>
+#include <commons/collections/list.h>
+#include <commons/collections/queue.h>
 #include <commons/config.h>
+#include <commons/string.h>
+#include <semaphore.h>
+#include <stdint.h>
+#include <stdbool.h>
+
 
 //qué me pide le otro modulo
 typedef enum {
@@ -22,7 +29,9 @@ typedef enum {
     PEDIR_MARCO_A_PLACA,
     LEER_DE_MEMORIA,
     ESCRIBIR_EN_MEMORIA,
-    LIBERAR_PAGINAS
+    LIBERAR_PAGINAS,
+    UNLOCK_PAGES,
+    LIBERAR_ESPACIO
 } codigo_operacion_e;
 
 //regs de cpu
