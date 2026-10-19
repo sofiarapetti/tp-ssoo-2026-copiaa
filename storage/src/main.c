@@ -4,6 +4,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/utils.h>
+#include "filesystem.h"
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -41,6 +42,17 @@ int main(int argc, char* argv[]) {
     config_storage = config_create(argv[1]);
     if (config_storage == NULL) {
         log_error(logger_storage, "No se pudo abrir el archivo de configuración: %s", argv[1]);
+        return EXIT_FAILURE;
+    }
+
+
+    char* path_storage = config_get_string_value(config_storage, "PATH_STORAGE");
+    int cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
+    int tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
+    int cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
+
+    if(!inicializar_filesystem(path_storage, cant_bloques,tam_bloque, cant_bloques_directorio, logger_storage)){
+        log_error(logger_storage, "No se pudo inicializar el filesystem.");
         return EXIT_FAILURE;
     }
 
