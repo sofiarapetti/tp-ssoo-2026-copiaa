@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <commons/log.h>
 
+
 #define FIRMA_FS "FAT32_TRAIN"
 #define TAM_FIRMA 11
 

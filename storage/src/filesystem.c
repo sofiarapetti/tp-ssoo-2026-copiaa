@@ -75,3 +75,4 @@ int inicializar_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloqu
     log_error(logger, "El archivo de storage  existe pero no tiene una firma de filesystem valida.");
     return formatear_filesystem(path, cant_bloques, tam_bloque, cant_bloques_directorio, logger);
 }
+
