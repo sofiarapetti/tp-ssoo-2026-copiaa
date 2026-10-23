@@ -5,6 +5,7 @@
 #include <commons/config.h>
 #include <utils/utils.h>
 #include "filesystem.h"
+#include "bloques.h"
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -76,4 +77,5 @@ int main(int argc, char* argv[]) {
     config_destroy(config_storage);
     log_destroy(logger_storage);
     return EXIT_SUCCESS;
+
 }

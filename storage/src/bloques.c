@@ -43,3 +43,27 @@ void escribir_bloque(char* path, uint32_t numero_bloque, void* contenido, uint32
 
     fclose(archivo);
 }
+
+int buscar_bloque_libre(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger) {
+    FILE* archivo = fopen(path, "rb");
+    if(archivo == NULL){
+        log_error(logger, "No se pudo abrir el archivo de storage para buscar un bloque libre ");
+        return -1;
+    }
+
+    fseeko(archivo, tam_bloque, SEEK_SET); //la FAT arranca justo despues del superbloque
+    
+    uint32_t entrada_fat;
+    for(uint32_t i = 0; i < cant_bloques; i++) {
+        fread(&entrada_fat, sizeof(uint32_t), 1, archivo);
+        if(entrada_fat == BLOQUE_LIBRE){
+            fclose(archivo);
+            return i;
+        }
+    }
+
+    fclose(archivo);
+
+    log_error(logger, "No hay bloques libres:no hay espacio en el filesystem");
+    return -1;
+} 
