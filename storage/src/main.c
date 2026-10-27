@@ -6,6 +6,7 @@
 #include <utils/utils.h>
 #include "filesystem.h"
 #include "bloques.h"
+#include <sys/stat.h>
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -47,7 +48,22 @@ int main(int argc, char* argv[]) {
     }
 
 
-    char* path_storage = config_get_string_value(config_storage, "PATH_STORAGE");
+    char* path_storage_dir = config_get_string_value(config_storage, "PATH_STORAGE");
+
+    struct stat st = {0};
+    if (stat(path_storage_dir, &st) == -1){
+        mkdir(path_storage_dir, 0755);
+        log_info(logger_storage, "Se creo la carpeta de storage: %s", path_storage_dir);
+    }
+
+    char path_storage[256];
+    if (path_storage_dir[strlen(path_storage_dir) -1] == "/"[0]){
+        snprintf(path_storage, sizeof(path_storage), "%sbloques.dat", path_storage_dir);
+    } else {
+        snprintf(path_storage, sizeof(path_storage), "%s/bloques.dat", path_storage_dir);
+    }
+
+
     int cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
     int tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
     int cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
