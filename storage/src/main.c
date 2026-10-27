@@ -7,6 +7,7 @@
 #include "filesystem.h"
 #include "bloques.h"
 #include <sys/stat.h>
+#include "consola.h"
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -76,6 +77,19 @@ int main(int argc, char* argv[]) {
     char* puerto_escucha = config_get_string_value(config_storage, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor_escucha(puerto_escucha);
     log_info(logger_storage, "Storage escuchando en el puerto %s...", puerto_escucha);
+
+    //arma el bloque de datos para el hilo de consola y lo lanza en paralelo, asi no bloquea el accept() de abajo. 
+    t_args_consola args_consola;
+    args_consola.path_storage= path_storage;
+    args_consola.cant_bloques= cant_bloques;
+    args_consola.tam_bloque = tam_bloque;
+    args_consola.cant_bloques_directorio = cant_bloques_directorio;
+    args_consola.logger = logger_storage;
+
+    pthread_t hilo_consola;
+    pthread_create(&hilo_consola, NULL, consola_storage, &args_consola);
+
+
 
     while (1) {
         int* socket_cliente = malloc(sizeof(int));
