@@ -90,3 +90,21 @@ t_superbloque leer_superbloque(char* path, t_log* logger){
     return superbloque;
 }
 
+t_entrada_directorio* leer_directorio(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorrio, t_log* logger){
+    uint32_t cant_entradas = (cant_bloques_directorrio * tam_bloque) / sizeof(t_entrada_directorio);
+    t_entrada_directorio* entradas= malloc(cant_entradas * sizeof(t_entrada_directorio));
+    FILE* archivo = fopen (path, "rb");
+    if(archivo == NULL) {
+        log_error(logger, "No se pudo abrir el archivo de storage para leer el directorio");
+        free(entradas);
+        return NULL;
+    }
+
+    off_t offset_directorio = (off_t) tam_bloque + ((off_t) cant_bloques * sizeof(uint32_t));
+    fseeko(archivo, offset_directorio, SEEK_SET);
+
+    fread(entradas, sizeof(t_entrada_directorio), cant_entradas, archivo);
+
+    fclose(archivo);
+    return entradas;
+}
