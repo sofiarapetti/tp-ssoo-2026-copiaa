@@ -76,3 +76,17 @@ int inicializar_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloqu
     return formatear_filesystem(path, cant_bloques, tam_bloque, cant_bloques_directorio, logger);
 }
 
+t_superbloque leer_superbloque(char* path, t_log* logger){
+    t_superbloque superbloque;
+    FILE*  archivo = fopen(path, "rb");
+    if(archivo == NULL){
+        log_error (logger, "No se pudo abrir el archivo de storage para leer el superbloque");
+        return superbloque;
+    }
+
+    fread(&superbloque, sizeof(t_superbloque), 1 , archivo);
+    fclose(archivo);
+
+    return superbloque;
+}
+

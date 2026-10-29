@@ -23,6 +23,7 @@ typedef struct __attribute__((packed)) {
 } t_entrada_directorio;
 
 int inicializar_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger);
+t_superbloque leer_superbloque(char* path, t_log* logger);
 
 #endif
 
