@@ -27,7 +27,7 @@ void* consola_storage(void* args){
         log_info(args_consola -> logger, "Comando recibido: %s", linea);
     }
 
-    return NULL; 
+    
 }
-
+    return NULL; 
 }
