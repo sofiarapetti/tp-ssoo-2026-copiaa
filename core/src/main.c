@@ -7,6 +7,8 @@
 #include <commons/config.h>
 #include <commons/string.h>
 #include <utils/utils.h>
+#include "mmu.h"
+#include "entrenamiento.h"
 
 t_log* logger_core;
 t_config* config_core;
@@ -174,6 +176,10 @@ int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador
             regs->program_counter++;
         }
     }
+    else if (strcmp(op, "FORWARD") == 0 || strcmp(op, "BACKWARD") == 0 || strcmp(op, "UPDATE") == 0) {
+        // Usa la MMU. Si hay Page Fault devuelve 0 y deja el contexto listo para devolverse.
+        continuar = ejecutar_entrenamiento(contexto, tokens);
+    }
     else if (strcmp(op, "INIT_JOB") == 0) {
         regs->program_counter++;
         syscall_init_job(socket_planificador, contexto, tokens[1]);
@@ -307,6 +313,11 @@ int main(int argc, char* argv[]) {
     enviar_paquete_seguro(socket_placa, &tam_presentacion, sizeof(uint32_t));
     enviar_paquete_seguro(socket_placa, presentacion, tam_presentacion);
     log_info(logger_core, "## Conectado a Placa exitosamente");
+
+    if (mmu_inicializar(socket_placa) < 0) {
+        log_error(logger_core, "No se pudo obtener el tamaño de página de la Placa");
+        return EXIT_FAILURE;
+    }
 
     ejecutar_ciclo_de_instruccion(socket_planificador, socket_placa);
 
