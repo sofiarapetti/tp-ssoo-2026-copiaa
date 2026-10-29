@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "filesystem.h"
+#include "bloques.h"
 
 void* consola_storage(void* args){
     t_args_consola* args_consola = (t_args_consola*) args;
@@ -38,12 +39,29 @@ void* consola_storage(void* args){
             free(directorio);
         }
 
-    } else {
-        log_info(args_consola -> logger, "Comando recibido: %s", linea);
-    }
+    } else if(strncmp(linea, "CAT ", 4)== 0){
+        char nombre_buscado[23];
+        uint32_t cant_bytes;
+        int parseados = sscanf(linea, "CAT %22 %u", nombre_buscado, &cant_bytes);
+
+        if(parseados != 2){
+            printf("Uso: CAT <nombre> <cantBytes>\n");
+        } else {
+            t_superbloque superbloque = leer_superbloque(args_consola -> path_storage, args_consola -> logger);
+            uint32_t cant_entradas    = (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+            t_entrada_directorio*directorio = leer_directorio(args_consola -> path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
+
+            t_entrada_directorio* encontrada = NULL;
+        }
+
     }
 
     
+    
+    else {
+        log_info(args_consola -> logger, "Comando recibido: %s", linea);
+    }
+    }
 
     return NULL; 
 }
