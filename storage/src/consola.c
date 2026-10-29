@@ -44,6 +44,6 @@ void* consola_storage(void* args){
     }
 
     
-}
+
     return NULL; 
 }
