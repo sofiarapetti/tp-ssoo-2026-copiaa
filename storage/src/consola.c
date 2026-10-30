@@ -178,6 +178,49 @@ void* consola_storage(void* args){
             free(directorio);
         }
     }
+
+} else if(strncmp(linea, "RM ", 3) == 0){
+    char nombre_buscado[23];
+    int  parseados = sscanf(linea, "RM %22s", nombre_buscado );
+
+    if(parseados != 1){
+        printf("Uso: RM <nombre>\n");
+    }else{
+        t_superbloque superbloque = leer_superbloque(args_consola -> path_storage, args_consola -> logger);
+        uint32_t cant_entradas = (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+        t_entrada_directorio* directorio= leer_directorio(args_consola -> path_storage,  superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola -> logger);
+
+        int indice_existente = -1;
+        if(directorio != NULL){
+            for(uint32_t i = 0; i < cant_entradas; i++){
+                if (directorio[i].estado == 1  && strcmp(directorio[i].nombre, nombre_buscado) == 0){
+                    indice_existente = i;
+                    break;
+        }
+    }
+}
+    if(indice_existente == -1){
+        printf("No existe el checkpoint %s\n", nombre_buscado);
+    }else{
+        uint32_t bloque_actual = directorio[indice_existente].primer_bloque;
+
+        while(bloque_actual != FIN_DE_CADENA) {
+            uint32_t siguiente_bloque = leer_entrada_fat(args_consola  -> path_storage, bloque_actual, superbloque.tam_bloque, args_consola ->logger);
+            escribir_entrada_fat(args_consola  -> path_storage, bloque_actual, BLOQUE_LIBRE,superbloque.tam_bloque, args_consola -> logger);
+            bloque_actual = siguiente_bloque;
+        }
+
+        t_entrada_directorio entrada_vacia;
+        memset(&entrada_vacia, 0, sizeof(t_entrada_directorio));
+        escribir_entrada_directorio(args_consola -> path_storage, indice_existente, entrada_vacia, superbloque.cant_bloques, superbloque.tam_bloque,args_consola ->logger);
+
+        printf("Checkpoint %s borrado\n", nombre_buscado);
+    }
+        if(directorio != NULL){
+            free(directorio);
+        }
+    
+    }
 }else {
         log_info(args_consola -> logger, "Comando recibido: %s", linea);
         }
