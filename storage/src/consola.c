@@ -79,6 +79,7 @@ void* consola_storage(void* args){
                 uint32_t bytes_leidos = 0;
 
                 while(bloque_actual != FIN_DE_CADENA && bytes_leidos < cant_bytes){
+                    log_info(args_consola -> logger, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre_buscado, bloque_actual);
                     void* contenido_bloque = leer_bloque(args_consola -> path_storage, bloque_actual, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
 
                     uint32_t bytes_a_mostrar = cant_bytes - bytes_leidos;
@@ -115,6 +116,8 @@ void* consola_storage(void* args){
             uint8_t contenido[20];
             int cant_bytes =hex_a_bytes(hex_content, contenido);
 
+            log_info(args_consola -> logger, "## Solicitud Guardar Checkpoint: %s", nombre_buscado);
+
             t_superbloque superbloque = leer_superbloque(args_consola -> path_storage, args_consola -> logger);
             uint32_t cant_entradas = (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
             t_entrada_directorio* directorio= leer_directorio(args_consola -> path_storage,  superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola -> logger);
@@ -141,10 +144,16 @@ void* consola_storage(void* args){
 
                 } else if(indice_libre == -1){
                     printf("No hay  espacio en el directorio\n");
+
+                    log_info(args_consola -> logger, "## ERROR - Directorio lleno al intentar guardar: %s", nombre_buscado);
+
                 }else{
                     numero_bloque= buscar_bloque_libre(args_consola -> path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
                     if(numero_bloque == -1){
                         printf("No hay bloques de datos libres\n");
+
+                        log_info(args_consola -> logger, "## ERROR - Falta espacio en FAT al intentar guardar: %s",nombre_buscado);
+
                     } else{
                         indice_a_usar = indice_libre;
                     }
@@ -158,6 +167,8 @@ void* consola_storage(void* args){
             if(indice_a_usar != -1){
                 uint8_t*  bloque_a_escribir =  calloc(1, superbloque.tam_bloque);
                 memcpy(bloque_a_escribir, contenido, cant_bytes);
+
+                log_info(args_consola -> logger, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre_buscado, numero_bloque);
 
                 escribir_bloque(args_consola -> path_storage, numero_bloque, bloque_a_escribir,superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola ->logger);
                 free(bloque_a_escribir);
@@ -173,6 +184,7 @@ void* consola_storage(void* args){
                 escribir_entrada_directorio(args_consola -> path_storage, indice_a_usar, nueva_entrada, superbloque.cant_bloques, superbloque.tam_bloque,  args_consola -> logger);
 
                 printf("Checkpoint %s guardado (%d bytes)\n", nombre_buscado, cant_bytes);
+                log_info(args_consola -> logger, "## Guardado Checkpoint: %s - Tamaño: %d completada", nombre_buscado, cant_bytes);
             }
 
             free(directorio);
@@ -186,6 +198,8 @@ void* consola_storage(void* args){
     if(parseados != 1){
         printf("Uso: RM <nombre>\n");
     }else{
+        log_info(args_consola -> logger, "## Solicitud Eliminacion Checkpoint: %s", nombre_buscado);
+
         t_superbloque superbloque = leer_superbloque(args_consola -> path_storage, args_consola -> logger);
         uint32_t cant_entradas = (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
         t_entrada_directorio* directorio= leer_directorio(args_consola -> path_storage,  superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola -> logger);
@@ -202,6 +216,8 @@ void* consola_storage(void* args){
     if(indice_existente == -1){
         printf("No existe el checkpoint %s\n", nombre_buscado);
     }else{
+        
+        uint32_t tamanio_eliminado = directorio[indice_existente].tamanio;
         uint32_t bloque_actual = directorio[indice_existente].primer_bloque;
 
         while(bloque_actual != FIN_DE_CADENA) {
@@ -215,6 +231,8 @@ void* consola_storage(void* args){
         escribir_entrada_directorio(args_consola -> path_storage, indice_existente, entrada_vacia, superbloque.cant_bloques, superbloque.tam_bloque,args_consola ->logger);
 
         printf("Checkpoint %s borrado\n", nombre_buscado);
+
+        log_info(args_consola -> logger, "## Eliminacion Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio_eliminado);
     }
         if(directorio != NULL){
             free(directorio);

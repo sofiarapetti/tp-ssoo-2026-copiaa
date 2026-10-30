@@ -81,6 +81,8 @@ uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloqu
     uint32_t entrada_fat;
     fread(&entrada_fat, sizeof (uint32_t), 1, archivo);
 
+    log_info(logger, "## Acceso FAT - Entrada:  %u - Valor: 0x%X", numero_bloque, entrada_fat);
+
     fclose(archivo);
     return entrada_fat;
 }
@@ -96,6 +98,8 @@ void escribir_entrada_fat(char* path, uint32_t numero_bloque, uint32_t valor, ui
     fseeko(archivo, offset, SEEK_SET);
 
     fwrite(&valor,  sizeof(uint32_t), 1, archivo);
+
+    log_info(logger, "## Acceso FAT - Entrada: %u - Valor: 0x%X", numero_bloque, valor);
 
     fclose(archivo);
 
