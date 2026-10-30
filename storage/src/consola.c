@@ -5,6 +5,16 @@
 #include "filesystem.h"
 #include "bloques.h"
 
+static int hex_a_bytes(char* hex_string, uint8_t* buffer){
+    int cant_bytes = strlen(hex_string) / 2;
+
+    for(int i = 0;  i < cant_bytes; i++){
+        sscanf(hex_string + (i*2), "%2hhx", &buffer[i]);
+    }
+
+    return cant_bytes;
+}
+
 void* consola_storage(void* args){
     t_args_consola* args_consola = (t_args_consola*) args;
     char linea [256];
@@ -94,7 +104,81 @@ void* consola_storage(void* args){
             }
         }
 
-    } else {
+    } else if(strncmp(linea, "WRITE ", 6)== 0){
+        char nombre_buscado[23];
+        char hex_content[41];
+        int parseados = sscanf(linea,  "WRITE %22s %40s", nombre_buscado, hex_content);
+
+        if(parseados != 2){
+            printf("Uso: WRITE <nombre> <hexContent>\n");
+        } else{
+            uint8_t contenido[20];
+            int cant_bytes =hex_a_bytes(hex_content, contenido);
+
+            t_superbloque superbloque = leer_superbloque(args_consola -> path_storage, args_consola -> logger);
+            uint32_t cant_entradas = (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+            t_entrada_directorio* directorio= leer_directorio(args_consola -> path_storage,  superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola -> logger);
+
+            if(directorio != NULL){
+                int indice_existente = -1;
+                int indice_libre = -1;
+
+                for(uint32_t i = 0; i < cant_entradas; i++){
+                    if (directorio[i].estado == 1  && strcmp(directorio[i].nombre, nombre_buscado) == 0){
+                        indice_existente = i;
+                    }
+                    if(directorio[i].estado == 0 && indice_libre == -1){
+                        indice_libre = i;
+                    }
+                }
+
+                int numero_bloque = -1;
+                int indice_a_usar = -1;
+
+                if(indice_existente != -1){
+                    indice_a_usar = indice_existente;
+                    numero_bloque= directorio[indice_existente].primer_bloque;
+
+                } else if(indice_libre == -1){
+                    printf("No hay  espacio en el directorio\n");
+                }else{
+                    numero_bloque= buscar_bloque_libre(args_consola -> path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
+                    if(numero_bloque == -1){
+                        printf("No hay bloques de datos libres\n");
+                    } else{
+                        indice_a_usar = indice_libre;
+                    }
+                        
+
+                    
+                }
+        
+            
+
+            if(indice_a_usar != -1){
+                uint8_t*  bloque_a_escribir =  calloc(1, superbloque.tam_bloque);
+                memcpy(bloque_a_escribir, contenido, cant_bytes);
+
+                escribir_bloque(args_consola -> path_storage, numero_bloque, bloque_a_escribir,superbloque.cant_bloques, superbloque.tam_bloque,superbloque.cant_bloques_directorio, args_consola ->logger);
+                free(bloque_a_escribir);
+
+                escribir_entrada_fat(args_consola -> path_storage, numero_bloque, FIN_DE_CADENA, superbloque.tam_bloque, args_consola -> logger);
+
+                t_entrada_directorio nueva_entrada;
+                nueva_entrada.estado = 1;
+                strncpy(nueva_entrada.nombre, nombre_buscado , 23);
+                nueva_entrada.tamanio  = cant_bytes;
+                nueva_entrada.primer_bloque = numero_bloque; 
+
+                escribir_entrada_directorio(args_consola -> path_storage, indice_a_usar, nueva_entrada, superbloque.cant_bloques, superbloque.tam_bloque,  args_consola -> logger);
+
+                printf("Checkpoint %s guardado (%d bytes)\n", nombre_buscado, cant_bytes);
+            }
+
+            free(directorio);
+        }
+    }
+}else {
         log_info(args_consola -> logger, "Comando recibido: %s", linea);
         }
     }

@@ -108,3 +108,21 @@ t_entrada_directorio* leer_directorio(char* path, uint32_t cant_bloques, uint32_
     fclose(archivo);
     return entradas;
 }
+
+void escribir_entrada_directorio(char* path, uint32_t indice, t_entrada_directorio entrada, uint32_t cant_bloques, uint32_t tam_bloque, t_log* logger){
+    FILE* archivo = fopen(path, "rb+");
+    if(archivo == NULL){
+        log_error(logger, "No se pudo abrir el archivo de storage para escribir el directorio");
+        return;
+    }
+
+    off_t offset_directorio = (off_t) tam_bloque + ((off_t) cant_bloques * sizeof(uint32_t));
+    off_t offset_entrada = offset_directorio +  ((off_t) indice * sizeof(t_entrada_directorio));
+
+    fseeko(archivo, offset_entrada, SEEK_SET);
+
+    fwrite(&entrada,  sizeof(t_entrada_directorio), 1, archivo);
+
+    fclose(archivo);
+
+}

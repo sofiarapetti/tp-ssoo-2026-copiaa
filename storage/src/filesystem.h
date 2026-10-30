@@ -27,5 +27,7 @@ t_superbloque leer_superbloque(char* path, t_log* logger);
 
 t_entrada_directorio* leer_directorio(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger);
 
+void escribir_entrada_directorio(char* path, uint32_t indice, t_entrada_directorio entrada, uint32_t cant_bloques, uint32_t tam_bloque, t_log* logger);
+
 #endif
 

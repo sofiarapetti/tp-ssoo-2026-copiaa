@@ -18,4 +18,6 @@ int buscar_bloque_libre(char* path, uint32_t cant_bloques, uint32_t tam_bloque, 
 
 uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloque, t_log* logger);
 
+void escribir_entrada_fat(char* path, uint32_t numero_bloque, uint32_t valor, uint32_t tam_bloque, t_log* logger);
+
 #endif

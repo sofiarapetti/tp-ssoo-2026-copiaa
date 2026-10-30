@@ -84,3 +84,19 @@ uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloqu
     fclose(archivo);
     return entrada_fat;
 }
+
+void escribir_entrada_fat(char* path, uint32_t numero_bloque, uint32_t valor, uint32_t tam_bloque, t_log* logger){
+    FILE* archivo = fopen(path, "rb+");
+    if(archivo == NULL){
+        log_error(logger, "No se pudo abrir el archivo de storage para escribir en la FAT");
+        return;
+    }
+
+    off_t offset = (off_t) tam_bloque + ((off_t) numero_bloque * sizeof(uint32_t));
+    fseeko(archivo, offset, SEEK_SET);
+
+    fwrite(&valor,  sizeof(uint32_t), 1, archivo);
+
+    fclose(archivo);
+
+}
