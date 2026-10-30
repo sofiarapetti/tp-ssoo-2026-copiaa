@@ -9,11 +9,15 @@ int g_grado_multiprogramacion;
 uint32_t g_proximo_jid = 0;
 double g_estimacion_inicial;
 double g_HRRN_alpha;
+char* g_path_datos;
+int g_retardo_loader;
+char* g_path_reportes;
 
 t_list* cola_new;
 t_list* cola_ready;
 t_list* jobs_exec;
 t_list* jobs_todos;
+t_list* jobs_block;
 
 pthread_mutex_t mutex_colas;
 pthread_mutex_t mutex_placa;
@@ -32,6 +36,7 @@ void planificador_inicializar(t_config* config) {
     cola_ready = list_create();
     jobs_exec = list_create();
     jobs_todos = list_create();
+    jobs_block = list_create();
 
     pthread_mutex_init(&mutex_colas, NULL);
     pthread_mutex_init(&mutex_placa, NULL);
@@ -42,6 +47,9 @@ void planificador_inicializar(t_config* config) {
     g_grado_multiprogramacion = config_get_int_value(config, "GRADO_MULTIPROGRAMACION");
     g_estimacion_inicial = config_get_double_value(config, "ESTIMACION_INICIAL");
     g_HRRN_alpha = config_get_double_value(config, "HRRN_ALFA");
+    g_path_datos = config_get_string_value(config, "PATH_DATOS");
+    g_retardo_loader = config_get_int_value(config, "RETARDO_LOADER");
+    g_path_reportes = config_get_string_value(config, "PATH_REPORTES");
 
     sem_init(&sem_hay_cupo_multiprog, 0, g_grado_multiprogramacion);
 }
@@ -120,6 +128,116 @@ static void placa_crear_job(t_job* job) {
     pthread_mutex_unlock(&mutex_placa);
 }
 
+uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio){
+    if(fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
+
+    codigo_operacion_e operacion = ASIGNAR_ESPACIO;
+    uint32_t direccion_logica = RESPUESTA_ERROR_PLACA;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
+    if(recibir_paquete_seguro(fd_conexion_placa, &direccion_logica, sizeof(uint32_t)) <= 0)
+        direccion_logica = RESPUESTA_ERROR_PLACA;
+    pthread_mutex_unlock(&mutex_placa);
+
+    return direccion_logica;
+}
+
+uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica){
+    if(fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
+
+    codigo_operacion_e operacion = LIBERAR_ESPACIO;
+    uint32_t tamanio_liberado = RESPUESTA_ERROR_PLACA;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &direccion_logica, sizeof(uint32_t));
+    if(recibir_paquete_seguro(fd_conexion_placa, &tamanio_liberado, sizeof(uint32_t)) <= 0)
+        direccion_logica = RESPUESTA_ERROR_PLACA;
+    pthread_mutex_unlock(&mutex_placa);
+
+    return tamanio_liberado;
+}
+
+void placa_deslockear_paginas(uint32_t jid){
+    if(fd_conexion_placa < 0) return;
+
+    codigo_operacion_e operacion = DESLOCKEAR_PAGINAS;
+    uint32_t ack = 0;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    pthread_mutex_unlock(&mutex_placa);
+
+    log_info(logger_planificador, "## (%u) - Deslockeo de páginas", jid);
+}
+
+void placa_finalizar_job(uint32_t jid){
+    if(fd_conexion_placa < 0) return;
+
+    codigo_operacion_e operacion = FINALIZAR_JOB;
+    uint32_t ack = 0;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    pthread_mutex_unlock(&mutex_placa);
+}
+
+void* placa_leer_memoria(uint32_t jid, uint32_t direccion_fisica, uint32_t tamanio){
+        if(fd_conexion_placa < 0) return NULL;
+
+        codigo_operacion_e operacion = LEER_DE_MEMORIA;
+        void* contenido = malloc(tamanio);
+
+        pthread_mutex_lock(&mutex_placa);
+        enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+        enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
+        int resultado = recibir_paquete_seguro(fd_conexion_placa, contenido, tamanio);
+        pthread_mutex_unlock(&mutex_placa);
+
+        if(resultado <= 0){
+            free(contenido);
+            return NULL;
+        }
+
+        log_info(logger_planificador, "## (%u) - Lectura - Dirección Física: %u - tamaño: %u",
+                    jid, direccion_fisica, tamanio);
+
+        return contenido;
+}
+
+int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* contenido, uint32_t tamanio){
+        if(fd_conexion_placa < 0) return -1;
+
+        codigo_operacion_e operacion = ESCRIBIR_EN_MEMORIA;
+        u_int32_t ack = 0;
+
+        pthread_mutex_lock(&mutex_placa);
+        enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+        enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
+        enviar_paquete_seguro(fd_conexion_placa, contenido, tamanio);
+        int resultado = recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+        pthread_mutex_unlock(&mutex_placa);
+
+        if(resultado <= 0) return -1;
+
+        log_info(logger_planificador, "## (%u) - Escritura - Dirección Física: %u - tamaño: %u",
+                    jid, direccion_fisica, tamanio);
+
+        return 1;
+}
+
 void* hilo_largo_plazo(void* arg) {
     while (1) {
         sem_wait(&sem_hay_cupo_multiprog); 
@@ -196,9 +314,30 @@ t_job* planificador_obtener_siguiente_job() {
     return extraer_proximo_job();
 }
 
-void planificador_finalizar_job(t_job* job, const char* motivo) {
-    planificador_cambiar_estado(job, ESTADO_EXIT);
+void planificador_bloquear_job(t_job* job){
+    pthread_mutex_lock(&mutex_colas);
+    planificador_cambiar_estado(job, ESTADO_BLOCK);
+    list_add(jobs_block, job);
+    pthread_mutex_unlock(&mutex_colas);
+}
 
+void planificador_desbloquear_job(t_job* job){
+    pthread_mutex_lock(&mutex_colas);
+    list_remove_element(jobs_block, job);
+    planificador_cambiar_estado(job, ESTADO_READY);
+    list_add(cola_ready, job);
+    pthread_mutex_unlock(&mutex_colas);
+    sem_post(&sem_hay_ready);
+    }
+
+void planificador_finalizar_job(t_job* job, const char* motivo) {
+    pthread_mutex_lock(&mutex_colas);
+    list_remove_element(jobs_exec, job);
+    list_remove_element(jobs_block, job);
+    planificador_cambiar_estado(job, ESTADO_EXIT);
+    pthread_mutex_unlock(&mutex_colas);
+
+    placa_finalizar_job(job->jid);
 
     //falta Tamaño máximo de memoria dinámica ocupada en un momento dado
     log_info(logger_planificador,
@@ -207,8 +346,9 @@ void planificador_finalizar_job(t_job* job, const char* motivo) {
         job->jid, motivo, job->tiempo_total_de_ejecucion, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
 
     pthread_mutex_lock(&mutex_colas);
-    list_remove_element(jobs_exec, job);
+    list_remove_element(jobs_todos, job);
     pthread_mutex_unlock(&mutex_colas);
+    job_destruir(job);
 
     sem_post(&sem_hay_cupo_multiprog); 
 }

@@ -27,6 +27,8 @@ t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
     job->prioridad = 1;
     job->tiempo_total_de_ejecucion = 0;
     job->tiempo_total_en_ready = 0;
+    job->memoria_dinamica_actual = 0;
+    job->memoria_dinamica_maxima = 0;
 
     memset(&job->contexto, 0, sizeof(contexto_ejecucion_t));
     job->contexto.id_del_job = jid;

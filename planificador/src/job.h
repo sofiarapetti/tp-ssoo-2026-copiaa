@@ -23,6 +23,7 @@ typedef struct {
     double estimacion_proxima_rafaga; //(S+W)/W
     double tiempo_de_espera; // Hace cuanto esta en ready
     double ultimo_tiempo_real_de_ejecucion;
+    double ultimo_tiempo_total_de_ejecucion;
     double tiempo_de_ingreso_ready;
     double tiempo_de_ingreso_exec;
     double prioridad;
@@ -33,6 +34,8 @@ typedef struct {
     uint32_t cant_syscalls;
     uint32_t cant_page_faults;
     uint32_t cant_ready_a_exec;
+    uint32_t memoria_dinamica_actual;
+    uint32_t memoria_dinamica_maxima;
 
     double tiempo_total_de_ejecucion;
     double tiempo_total_en_ready;
