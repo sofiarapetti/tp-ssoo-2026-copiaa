@@ -31,8 +31,12 @@ typedef enum {
     ESCRIBIR_EN_MEMORIA,
     LIBERAR_PAGINAS,
     UNLOCK_PAGES,
-    LIBERAR_ESPACIO
+    LIBERAR_ESPACIO,
+    PEDIR_TAM_PAGINA,
+    CARGAR_PAGINA_EN_PLACA
 } codigo_operacion_e;
+
+#define MARCO_PAGE_FAULT 0xFFFFFFFFu
 
 //regs de cpu
 typedef struct {
