@@ -67,3 +67,20 @@ int buscar_bloque_libre(char* path, uint32_t cant_bloques, uint32_t tam_bloque, 
     log_error(logger, "No hay bloques libres:no hay espacio en el filesystem");
     return -1;
 } 
+
+uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloque, t_log* logger){
+    FILE* archivo = fopen(path, "rb");
+    if(archivo == NULL){
+        log_error(logger, "No se pudo abrir el archivo de storage para leer la FAT");
+        return BLOQUE_LIBRE;
+    }
+
+    off_t offset = (off_t) tam_bloque + ((off_t) numero_bloque * sizeof(uint32_t));
+    fseeko(archivo, offset, SEEK_SET);
+
+    uint32_t entrada_fat;
+    fread(&entrada_fat, sizeof (uint32_t), 1, archivo);
+
+    fclose(archivo);
+    return entrada_fat;
+}

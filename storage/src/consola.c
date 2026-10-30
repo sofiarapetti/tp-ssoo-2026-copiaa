@@ -42,7 +42,7 @@ void* consola_storage(void* args){
     } else if(strncmp(linea, "CAT ", 4)== 0){
         char nombre_buscado[23];
         uint32_t cant_bytes;
-        int parseados = sscanf(linea, "CAT %22 %u", nombre_buscado, &cant_bytes);
+        int parseados = sscanf(linea, "CAT %22s %u", nombre_buscado, &cant_bytes);
 
         if(parseados != 2){
             printf("Uso: CAT <nombre> <cantBytes>\n");
@@ -52,15 +52,51 @@ void* consola_storage(void* args){
             t_entrada_directorio*directorio = leer_directorio(args_consola -> path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
 
             t_entrada_directorio* encontrada = NULL;
+            if(directorio != NULL){
+                for(uint32_t i = 0; i < cant_entradas; i++){
+                    if(directorio[i].estado == 1 && strcmp(directorio[i].nombre, nombre_buscado) == 0){
+                        encontrada = &directorio[i];
+                        break;
+                    }
+                }
+            }
+
+            if(encontrada == NULL){
+                printf ("No existe el checkpoint %s\n", nombre_buscado);
+            
+            } else {
+                uint32_t bloque_actual = encontrada -> primer_bloque;
+                uint32_t bytes_leidos = 0;
+
+                while(bloque_actual != FIN_DE_CADENA && bytes_leidos < cant_bytes){
+                    void* contenido_bloque = leer_bloque(args_consola -> path_storage, bloque_actual, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
+
+                    uint32_t bytes_a_mostrar = cant_bytes - bytes_leidos;
+                    if(bytes_a_mostrar > superbloque.tam_bloque){
+                        bytes_a_mostrar = superbloque.tam_bloque;
+                    }
+
+                    uint8_t* bytes = (uint8_t*) contenido_bloque;
+                    for(uint32_t j = 0; j < bytes_a_mostrar; j++){
+                        printf("%02X", bytes[j]);
+                    }
+
+                    bytes_leidos += bytes_a_mostrar;
+                    free(contenido_bloque);
+
+                    bloque_actual = leer_entrada_fat(args_consola -> path_storage, bloque_actual, superbloque.tam_bloque, args_consola -> logger);
+                }
+                printf("\n");
+            }
+
+            if(directorio != NULL){
+                free(directorio);
+            }
         }
 
-    }
-
-    
-    
-    else {
+    } else {
         log_info(args_consola -> logger, "Comando recibido: %s", linea);
-    }
+        }
     }
 
     return NULL; 
