@@ -3,13 +3,20 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <netdb.h>
+#include <string.h>
+#include <pthread.h>
 #include <commons/log.h>
+#include <commons/collections/list.h>
+#include <commons/collections/queue.h>
 #include <commons/config.h>
+#include <commons/string.h>
+#include <semaphore.h>
+#include <stdint.h>
+#include <stdbool.h>
+
 
 //qué me pide le otro modulo
 typedef enum {
@@ -25,8 +32,14 @@ typedef enum {
     LIBERAR_PAGINAS,
     SYSCALL_NO_BLOQUEANTE,
     EJECUTAR_JOB,
-    RESPUESTA_SYSCALL
+    RESPUESTA_SYSCALL,
+    UNLOCK_PAGES,
+    LIBERAR_ESPACIO,
+    PEDIR_TAM_PAGINA,
+    CARGAR_PAGINA_EN_PLACA
 } codigo_operacion_e;
+
+#define MARCO_PAGE_FAULT 0xFFFFFFFFu
 
 //regs de cpu
 typedef struct {
