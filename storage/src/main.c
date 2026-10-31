@@ -4,6 +4,10 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/utils.h>
+#include "filesystem.h"
+#include "bloques.h"
+#include <sys/stat.h>
+#include "consola.h"
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -44,9 +48,48 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+
+    char* path_storage_dir = config_get_string_value(config_storage, "PATH_STORAGE");
+
+    struct stat st = {0};
+    if (stat(path_storage_dir, &st) == -1){
+        mkdir(path_storage_dir, 0755);
+        log_info(logger_storage, "Se creo la carpeta de storage: %s", path_storage_dir);
+    }
+
+    char path_storage[256];
+    if (path_storage_dir[strlen(path_storage_dir) -1] == "/"[0]){
+        snprintf(path_storage, sizeof(path_storage), "%sbloques.dat", path_storage_dir);
+    } else {
+        snprintf(path_storage, sizeof(path_storage), "%s/bloques.dat", path_storage_dir);
+    }
+
+
+    int cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
+    int tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
+    int cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
+
+    if(!inicializar_filesystem(path_storage, cant_bloques,tam_bloque, cant_bloques_directorio, logger_storage)){
+        log_error(logger_storage, "No se pudo inicializar el filesystem.");
+        return EXIT_FAILURE;
+    }
+
     char* puerto_escucha = config_get_string_value(config_storage, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor_escucha(puerto_escucha);
     log_info(logger_storage, "Storage escuchando en el puerto %s...", puerto_escucha);
+
+    //arma el bloque de datos para el hilo de consola y lo lanza en paralelo, asi no bloquea el accept() de abajo. 
+    t_args_consola args_consola;
+    args_consola.path_storage= path_storage;
+    args_consola.cant_bloques= cant_bloques;
+    args_consola.tam_bloque = tam_bloque;
+    args_consola.cant_bloques_directorio = cant_bloques_directorio;
+    args_consola.logger = logger_storage;
+
+    pthread_t hilo_consola;
+    pthread_create(&hilo_consola, NULL, consola_storage, &args_consola);
+
+
 
     while (1) {
         int* socket_cliente = malloc(sizeof(int));
@@ -64,4 +107,5 @@ int main(int argc, char* argv[]) {
     config_destroy(config_storage);
     log_destroy(logger_storage);
     return EXIT_SUCCESS;
+
 }
