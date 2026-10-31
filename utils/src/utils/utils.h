@@ -40,6 +40,14 @@ typedef enum {
 } codigo_operacion_e;
 
 #define MARCO_PAGE_FAULT 0xFFFFFFFFu
+    ASIGNAR_ESPACIO,
+    LIBERAR_ESPACIO,
+    CARGAR_PAGINA,
+    DESLOCKEAR_PAGINAS,
+    FINALIZAR_JOB
+} codigo_operacion_e;
+
+#define RESPUESTA_ERROR_PLACA 0xFFFFFFFF
 
 //regs de cpu
 typedef struct {

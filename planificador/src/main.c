@@ -6,6 +6,7 @@
 #include <utils/utils.h>
 #include "planificador.h"
 #include "core_handler.h"
+#include "servicios.h"
 #include <signal.h>
 
 t_log* logger_planificador;
@@ -29,6 +30,7 @@ int main(int argc, char* argv[]) {
     }
 
     planificador_inicializar(config_planificador);
+    servicios_inicializar();
 
     char* ip_placa = config_get_string_value(config_planificador, "IP_PLACA");
     char* puerto_placa = config_get_string_value(config_planificador, "PUERTO_PLACA");

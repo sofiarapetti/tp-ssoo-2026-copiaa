@@ -17,12 +17,16 @@ extern int g_grado_multiprogramacion;
 extern uint32_t g_proximo_jid;
 extern double g_estimacion_inicial;
 extern double g_HRRN_alpha;
+extern char* g_path_datos;
+extern int g_retardo_loader;
+extern char* g_path_reportes;
 
 // colas y sincronización
 extern t_list* cola_new;
 extern t_list* cola_ready;
 extern t_list* jobs_exec;   
 extern t_list* jobs_todos;  
+extern t_list* jobs_block;
 
 extern pthread_mutex_t mutex_colas;
 extern pthread_mutex_t mutex_placa;
@@ -38,6 +42,8 @@ void planificador_inicializar(t_config* config);
 uint32_t planificador_agregar_job_new(char* path_pseudocodigo);
 t_job* planificador_buscar_job(uint32_t jid);
 void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado);
+void planificador_bloquear_job(t_job* job);
+void planificador_desbloquear_job(t_job* job);
 
 void* hilo_largo_plazo(void* arg);
 t_job* planificador_obtener_siguiente_job(void);
@@ -45,4 +51,11 @@ t_job* planificador_obtener_siguiente_job(void);
 void planificador_finalizar_job(t_job* job, const char* motivo);
 void planificador_recibir_syscall_bloqueante(t_job* job, codigo_operacion_e motivo);
 
+uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio);
+uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica);
+uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina);
+void placa_deslockear_paginas(uint32_t jid);
+void placa_finalizar_job(uint32_t jid);
+void* placa_leer_memoria(uint32_t jid, uint32_t direccion_fisica, uint32_t tamanio);
+int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* contenido, uint32_t tamanio);
 #endif
