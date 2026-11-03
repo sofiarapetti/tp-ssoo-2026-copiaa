@@ -12,6 +12,12 @@
 t_log* logger_storage;
 t_config* config_storage;
 
+char path_storage[256];
+int cant_bloques;
+int tam_bloque;
+int cant_bloques_directorio;
+
+
 void* atender_cliente_storage(void* socket_cliente_ptr) {
     int socket_cliente = *(int*)socket_cliente_ptr;
     free(socket_cliente_ptr);
@@ -28,7 +34,121 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
 
     codigo_operacion_e codigo_op;
     while (recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
+
+
+        if(codigo_op == ELIMINAR_CHECKPOINT){
+            char nombre_buscado[23];
+            recibir_paquete_seguro(socket_cliente, nombre_buscado, sizeof(nombre_buscado)); 
+
+            log_info(logger_storage, "## Solicitud Eliminacion Checkpoint: %s", nombre_buscado);
+
+            t_superbloque superbloque = leer_superbloque(path_storage, logger_storage);
+            uint32_t cant_entradas =(superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+            t_entrada_directorio* directorio = leer_directorio(path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+            
+            int indice_existente = -1;
+            if(directorio != NULL){
+                for(uint32_t i = 0; i < cant_entradas; i++){
+                    if(directorio [i].estado == 1 && strcmp(directorio[i].nombre, nombre_buscado) == 0){
+                        indice_existente = i;
+                        break;
+                    }               
+                }               
+            }
+
+            uint32_t resultado;
+
+            if(indice_existente == -1){
+                resultado = 1; // no existe el checkpoint
+            }else{
+                uint32_t tamanio_eliminado = directorio [indice_existente].tamanio;
+                uint32_t bloque_actual = directorio[indice_existente].primer_bloque;
+
+                while(bloque_actual != FIN_DE_CADENA){
+                    uint32_t siguiente_bloque  = leer_entrada_fat(path_storage, bloque_actual,superbloque.tam_bloque, logger_storage);
+                    escribir_entrada_fat(path_storage, bloque_actual, BLOQUE_LIBRE,superbloque.tam_bloque, logger_storage);
+                    bloque_actual = siguiente_bloque;
+                }
+
+                t_entrada_directorio entrada_vacia;
+                memset(&entrada_vacia, 0, sizeof(t_entrada_directorio));
+                escribir_entrada_directorio(path_storage, indice_existente, entrada_vacia, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
+
+                log_info(logger_storage, "## Eliminacion Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio_eliminado);
+
+                resultado = 0; // eliminado ok
+            }
+
+            if(directorio != NULL){
+                free(directorio);
+            }
+
+            enviar_paquete_seguro(socket_cliente, &resultado, sizeof(uint32_t));          
+        }
         
+        if(codigo_op == CARGAR_CHECKPOINT){
+            char nombre_buscado[23];
+            recibir_paquete_seguro(socket_cliente, nombre_buscado, sizeof(nombre_buscado));
+            
+            log_info(logger_storage, "## Solicitud Cargar Checkpoint: %s", nombre_buscado);
+            
+            t_superbloque superbloque = leer_superbloque(path_storage, logger_storage);
+            uint32_t cant_entradas =(superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+            t_entrada_directorio* directorio = leer_directorio(path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+
+            t_entrada_directorio* encontrada = NULL;
+            if(directorio != NULL){
+                for(uint32_t i = 0; i< cant_entradas; i++){
+                    if(directorio[i].estado == 1 && strcmp(directorio[i].nombre, nombre_buscado)== 0){
+                        encontrada = &directorio[i];
+                        break;
+                    }
+                }
+            }
+
+            uint32_t resultado;
+
+            if(encontrada == NULL){
+                resultado = 1; //no existe
+
+                enviar_paquete_seguro(socket_cliente, &resultado, sizeof(uint32_t));
+            }else{
+                uint32_t tamanio_total = encontrada -> tamanio;
+                uint8_t* contenido = malloc(tamanio_total);
+                uint32_t bytes_leidos = 0;
+                uint32_t bloque_actual = encontrada -> primer_bloque;
+
+                while(bloque_actual != FIN_DE_CADENA && bytes_leidos < tamanio_total){
+                    log_info(logger_storage, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre_buscado, bloque_actual);
+                    void* contenido_bloque = leer_bloque(path_storage, bloque_actual, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+
+                    uint32_t bytes_a_copiar = tamanio_total - bytes_leidos;
+                    if(bytes_a_copiar > superbloque.tam_bloque){
+                        bytes_a_copiar = superbloque.tam_bloque;
+                    }
+
+                    memcpy(contenido + bytes_leidos, contenido_bloque, bytes_a_copiar);
+                    bytes_leidos += bytes_a_copiar;
+                    free(contenido_bloque);
+
+                    bloque_actual = leer_entrada_fat(path_storage, bloque_actual, superbloque.tam_bloque, logger_storage);
+
+                }
+
+                resultado = 0; 
+                enviar_paquete_seguro(socket_cliente, &resultado, sizeof(uint32_t));
+                enviar_paquete_seguro(socket_cliente, &tamanio_total, sizeof(uint32_t));
+                enviar_paquete_seguro(socket_cliente, contenido, tamanio_total);
+
+                log_info(logger_storage, "## Carga Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio_total);
+
+                free(contenido);
+            }
+            if(directorio != NULL){
+                free(directorio);
+            }
+        
+        }
     }
 
     close(socket_cliente);
@@ -57,7 +177,7 @@ int main(int argc, char* argv[]) {
         log_info(logger_storage, "Se creo la carpeta de storage: %s", path_storage_dir);
     }
 
-    char path_storage[256];
+    
     if (path_storage_dir[strlen(path_storage_dir) -1] == "/"[0]){
         snprintf(path_storage, sizeof(path_storage), "%sbloques.dat", path_storage_dir);
     } else {
@@ -65,9 +185,9 @@ int main(int argc, char* argv[]) {
     }
 
 
-    int cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
-    int tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
-    int cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
+    cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
+    tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
+    cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
 
     if(!inicializar_filesystem(path_storage, cant_bloques,tam_bloque, cant_bloques_directorio, logger_storage)){
         log_error(logger_storage, "No se pudo inicializar el filesystem.");
