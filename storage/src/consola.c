@@ -152,7 +152,7 @@ void* consola_storage(void* args){
                     if(numero_bloque == -1){
                         printf("No hay bloques de datos libres\n");
 
-                        log_info(args_consola -> logger, "## ERROR - Falta espacio en FAT al intentar guardar: %s",nombre_buscado);
+                        log_info(args_consola -> logger, "## ERROR - Falta de espacio en FAT al intentar guardar: %s",nombre_buscado);
 
                     } else{
                         indice_a_usar = indice_libre;

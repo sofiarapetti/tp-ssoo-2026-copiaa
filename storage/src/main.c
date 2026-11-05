@@ -149,6 +149,130 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
             }
         
         }
+        if (codigo_op == GUARDAR_CHECKPOINT){
+            char nombre_buscado[23];
+            recibir_paquete_seguro(socket_cliente, nombre_buscado, sizeof(nombre_buscado));
+
+            uint32_t tamanio;
+            recibir_paquete_seguro(socket_cliente, &tamanio, sizeof(uint32_t));
+
+            uint8_t* contenido = malloc(tamanio);
+            recibir_paquete_seguro(socket_cliente, contenido, tamanio);
+
+            log_info(logger_storage, "## Solicitud Guardar Checkpoint: %s", nombre_buscado);
+
+            t_superbloque superbloque = leer_superbloque(path_storage, logger_storage);
+            uint32_t cant_entradas= (superbloque.cant_bloques_directorio * superbloque.tam_bloque) / sizeof(t_entrada_directorio);
+            t_entrada_directorio* directorio = leer_directorio(path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+
+            uint32_t resultado = 1; 
+
+            if(directorio != NULL){
+                int indice_existente = -1;
+                int indice_libre = -1;
+
+                for (uint32_t i = 0; i < cant_entradas; i++){
+                    if(directorio[i].estado == 1 && strcmp(directorio[i].nombre,nombre_buscado) == 0){
+                        indice_existente = i;
+                    }
+
+                    if(directorio[i].estado == 0 && indice_libre == -1){
+                        indice_libre = i;
+                    }
+                }
+
+                int indice_a_usar = -1;
+
+                if(indice_existente != -1){
+                    indice_a_usar = indice_existente;
+
+                    uint32_t bloque_viejo = directorio[indice_existente].primer_bloque;
+                    while(bloque_viejo != FIN_DE_CADENA){
+                        uint32_t siguiente = leer_entrada_fat(path_storage, bloque_viejo, superbloque.tam_bloque, logger_storage);
+                        escribir_entrada_fat(path_storage, bloque_viejo, BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
+                        bloque_viejo = siguiente;
+                    }
+
+                }else if(indice_libre != -1){
+                    indice_a_usar = indice_libre;
+                }else{
+                    log_info(logger_storage, "## ERROR - Directorio lleno al intentar guardar: %s", nombre_buscado);
+                }
+
+                if(indice_a_usar != -1){
+                    uint32_t cant_bloques_necesarios = (tamanio + superbloque.tam_bloque - 1) / superbloque.tam_bloque;
+                    if(cant_bloques_necesarios == 0){
+                        cant_bloques_necesarios = 1;
+                    }
+
+                    uint32_t primer_bloque_nuevo = FIN_DE_CADENA;
+                    uint32_t bloque_anterior = FIN_DE_CADENA;
+                    uint32_t bytes_escritos = 0;
+                    int se_quedo_sin_espacio = 0;
+
+                    for(uint32_t b= 0; b<cant_bloques_necesarios; b++){
+                        int numero_bloque = buscar_bloque_libre(path_storage, superbloque.cant_bloques,superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+
+                        if(numero_bloque == -1){
+                            log_info(logger_storage, "## ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
+                            se_quedo_sin_espacio = 1;
+                            break;
+                        }
+
+                        uint32_t bytes_a_escribir = tamanio - bytes_escritos;
+                        if(bytes_a_escribir > superbloque.tam_bloque){
+                            bytes_a_escribir = superbloque.tam_bloque;
+                        }
+
+                        uint8_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
+                        memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
+
+                        log_info(logger_storage, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre_buscado, numero_bloque);
+                        escribir_bloque(path_storage, numero_bloque, bloque_a_escribir, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+                        free(bloque_a_escribir);
+
+                        escribir_entrada_fat(path_storage, numero_bloque, FIN_DE_CADENA, superbloque.tam_bloque, logger_storage);
+
+                        if(bloque_anterior == FIN_DE_CADENA){
+                            primer_bloque_nuevo = numero_bloque;
+                        }else{
+                            escribir_entrada_fat(path_storage, bloque_anterior, numero_bloque, superbloque.tam_bloque, logger_storage);
+                        }
+                        bloque_anterior = numero_bloque;
+
+                        bytes_escritos += bytes_a_escribir;
+                    }
+
+                    if(se_quedo_sin_espacio){
+                        uint32_t bloque_a_liberar = primer_bloque_nuevo;
+                        while(bloque_a_liberar != FIN_DE_CADENA){
+                            uint32_t siguiente = leer_entrada_fat(path_storage,bloque_a_liberar, superbloque.tam_bloque, logger_storage);
+                            escribir_entrada_fat(path_storage, bloque_a_liberar, BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
+                            bloque_a_liberar = siguiente;
+                        }
+                    }else {
+                        t_entrada_directorio nueva_entrada;
+                        nueva_entrada.estado = 1;
+                        strncpy(nueva_entrada.nombre, nombre_buscado, 23);
+                        nueva_entrada.tamanio = tamanio;
+                        nueva_entrada.primer_bloque = primer_bloque_nuevo;
+
+                        escribir_entrada_directorio(path_storage, indice_a_usar, nueva_entrada, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
+
+                        log_info(logger_storage, "## Guardado Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio);
+
+                        resultado = 0;
+                    }
+                }
+
+                free(directorio);
+                
+            }
+
+            enviar_paquete_seguro(socket_cliente, &resultado, sizeof(uint32_t));
+            free(contenido);
+        }
+              
     }
 
     close(socket_cliente);
