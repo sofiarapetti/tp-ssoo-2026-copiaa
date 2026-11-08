@@ -13,6 +13,7 @@ t_log* logger_storage;
 t_config* config_storage;
 
 char path_storage[256];
+char path_journal[256];
 int cant_bloques;
 int tam_bloque;
 int cant_bloques_directorio;
@@ -304,8 +305,10 @@ int main(int argc, char* argv[]) {
     
     if (path_storage_dir[strlen(path_storage_dir) -1] == "/"[0]){
         snprintf(path_storage, sizeof(path_storage), "%sbloques.dat", path_storage_dir);
+        snprintf(path_journal, sizeof(path_journal), "%sjournal.dat", path_storage_dir);
     } else {
         snprintf(path_storage, sizeof(path_storage), "%s/bloques.dat", path_storage_dir);
+        snprintf(path_journal, sizeof(path_journal), "%s/journal.dat", path_storage_dir);
     }
 
 
