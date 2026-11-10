@@ -17,19 +17,19 @@ void escribir_registro_journal(char* path_journal, t_registro_journal registro, 
 
     switch(registro.tipo){
         case REGISTRO_INICIO:
-            log_info(logger, "##Asiendo iniciado: %u", registro.id_asiento);
+            log_info(logger, "##Asiento iniciado: %u", registro.id_asiento);
             break;
 
         case REGISTRO_MOD_BLOQUE:
-            log_info(logger, "##Asiendo: %u - Modificacion: Bloque %u", registro.id_asiento, registro.numero_bloque);
+            log_info(logger, "##Asiento: %u - Modificacion: Bloque %u", registro.id_asiento, registro.numero_bloque);
             break;
 
         case REGISTRO_MOD_FAT:
-            log_info(logger, "##Asiendo: %u - Modificacion: FAT entrada %u", registro.id_asiento, registro.numero_entrada_fat);
+            log_info(logger, "##Asiento: %u - Modificacion: FAT entrada %u", registro.id_asiento, registro.numero_entrada_fat);
             break;
         
         case REGISTRO_MOD_DIRECTORIO:
-            log_info(logger, "##Asiendo: %u - Modificacion: Directorio indice %u", registro.id_asiento, registro.indice_directorio);
+            log_info(logger, "##Asiento: %u - Modificacion: Directorio indice %u", registro.id_asiento, registro.indice_directorio);
             break;
 
         case REGISTRO_MARCA:

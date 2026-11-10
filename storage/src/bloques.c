@@ -68,6 +68,32 @@ int buscar_bloque_libre(char* path, uint32_t cant_bloques, uint32_t tam_bloque, 
     return -1;
 } 
 
+uint32_t buscar_n_bloques_libres(char* path, uint32_t cant_necesarios, uint32_t* bloques_encontrados, uint32_t cant_bloques, uint32_t tam_bloque, t_log* logger){
+    FILE* archivo = fopen(path, "rb");
+    if(archivo == NULL ){
+        log_error(logger, "No se pudo abrir el archivo de storage para buscar bloques libres");
+        return 0;
+    }
+
+    fseeko(archivo, tam_bloque, SEEK_SET);
+
+    uint32_t encontrados = 0;
+    uint32_t entrada_fat;
+
+    for(uint32_t i = 0; i < cant_bloques && encontrados < cant_necesarios; i++){
+        fread(&entrada_fat, sizeof(uint32_t), 1, archivo);
+        if(entrada_fat == BLOQUE_LIBRE){
+            bloques_encontrados[encontrados] = i;
+            encontrados++;
+        }
+    }
+
+    fclose(archivo);
+    return encontrados;
+
+
+}
+
 uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloque, t_log* logger){
     FILE* archivo = fopen(path, "rb");
     if(archivo == NULL){

@@ -8,6 +8,7 @@
 #include "bloques.h"
 #include <sys/stat.h>
 #include "consola.h"
+#include "journal.h"
 
 t_log* logger_storage;
 t_config* config_storage;
@@ -183,15 +184,17 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                 }
 
                 int indice_a_usar = -1;
+                uint32_t bloques_viejos[superbloque.cant_bloques];
+                uint32_t cant_bloques_viejos = 0;
 
                 if(indice_existente != -1){
                     indice_a_usar = indice_existente;
 
                     uint32_t bloque_viejo = directorio[indice_existente].primer_bloque;
                     while(bloque_viejo != FIN_DE_CADENA){
-                        uint32_t siguiente = leer_entrada_fat(path_storage, bloque_viejo, superbloque.tam_bloque, logger_storage);
-                        escribir_entrada_fat(path_storage, bloque_viejo, BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
-                        bloque_viejo = siguiente;
+                        bloques_viejos[cant_bloques_viejos] = bloque_viejo;
+                        cant_bloques_viejos++;
+                        bloque_viejo = leer_entrada_fat(path_storage, bloque_viejo, superbloque.tam_bloque, logger_storage);
                     }
 
                 }else if(indice_libre != -1){
@@ -206,59 +209,78 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                         cant_bloques_necesarios = 1;
                     }
 
-                    uint32_t primer_bloque_nuevo = FIN_DE_CADENA;
-                    uint32_t bloque_anterior = FIN_DE_CADENA;
-                    uint32_t bytes_escritos = 0;
-                    int se_quedo_sin_espacio = 0;
+                    uint32_t bloques_nuevos[superbloque.cant_bloques];
+                    uint32_t encontrados = buscar_n_bloques_libres(path_storage, cant_bloques_necesarios, bloques_nuevos, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
 
-                    for(uint32_t b= 0; b<cant_bloques_necesarios; b++){
-                        int numero_bloque = buscar_bloque_libre(path_storage, superbloque.cant_bloques,superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+                    if(encontrados < cant_bloques_necesarios){
+                        log_info(logger_storage , "##ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
 
-                        if(numero_bloque == -1){
-                            log_info(logger_storage, "## ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
-                            se_quedo_sin_espacio = 1;
-                            break;
-                        }
-
-                        uint32_t bytes_a_escribir = tamanio - bytes_escritos;
-                        if(bytes_a_escribir > superbloque.tam_bloque){
-                            bytes_a_escribir = superbloque.tam_bloque;
-                        }
-
-                        uint8_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
-                        memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
-
-                        log_info(logger_storage, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre_buscado, numero_bloque);
-                        escribir_bloque(path_storage, numero_bloque, bloque_a_escribir, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
-                        free(bloque_a_escribir);
-
-                        escribir_entrada_fat(path_storage, numero_bloque, FIN_DE_CADENA, superbloque.tam_bloque, logger_storage);
-
-                        if(bloque_anterior == FIN_DE_CADENA){
-                            primer_bloque_nuevo = numero_bloque;
-                        }else{
-                            escribir_entrada_fat(path_storage, bloque_anterior, numero_bloque, superbloque.tam_bloque, logger_storage);
-                        }
-                        bloque_anterior = numero_bloque;
-
-                        bytes_escritos += bytes_a_escribir;
-                    }
-
-                    if(se_quedo_sin_espacio){
-                        uint32_t bloque_a_liberar = primer_bloque_nuevo;
-                        while(bloque_a_liberar != FIN_DE_CADENA){
-                            uint32_t siguiente = leer_entrada_fat(path_storage,bloque_a_liberar, superbloque.tam_bloque, logger_storage);
-                            escribir_entrada_fat(path_storage, bloque_a_liberar, BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
-                            bloque_a_liberar = siguiente;
-                        }
                     }else {
+
                         t_entrada_directorio nueva_entrada;
                         nueva_entrada.estado = 1;
-                        strncpy(nueva_entrada.nombre, nombre_buscado, 23);
+                        strncpy(nueva_entrada.nombre, nombre_buscado,23);
                         nueva_entrada.tamanio = tamanio;
-                        nueva_entrada.primer_bloque = primer_bloque_nuevo;
+                        nueva_entrada.primer_bloque = bloques_nuevos[0];
+
+                        uint32_t id_asiento = iniciar_asiento(path_journal, logger_storage);
+
+                        for (uint32_t i= 0; i < cant_bloques_viejos; i++){
+                            registrar_mod_fat(path_journal, id_asiento, bloques_viejos[i], BLOQUE_LIBRE, logger_storage);
+
+                        }
+
+                        uint32_t bytes_escritos = 0;
+                        for(uint32_t b = 0; b < cant_bloques_necesarios; b++){
+                            uint32_t bytes_a_escribir = tamanio - bytes_escritos;
+                            if(bytes_a_escribir > superbloque.tam_bloque){
+                                bytes_a_escribir = superbloque.tam_bloque;
+                            }
+
+                            uint8_t bloque_a_escribir[TAM_BLOQUE_MAXIMO];
+                            memset(bloque_a_escribir, 0, superbloque.tam_bloque);
+                            memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
+
+                            registrar_mod_bloque(path_journal, id_asiento, bloques_nuevos[b], bloque_a_escribir, superbloque.tam_bloque, logger_storage);
+
+                            uint32_t valor_fat_siguiente = (b == cant_bloques_necesarios -1) ? FIN_DE_CADENA : bloques_nuevos[b+1];
+                            registrar_mod_fat(path_journal, id_asiento, bloques_nuevos[b], valor_fat_siguiente, logger_storage);
+
+                            bytes_escritos += bytes_a_escribir;
+                        }
+
+                        registrar_mod_directorio(path_journal, id_asiento, indice_a_usar, nueva_entrada, logger_storage);
+                        marcar_commit(path_journal, id_asiento, logger_storage);
+
+                        for(uint32_t i = 0; i < cant_bloques_viejos; i++){
+                            escribir_entrada_fat(path_storage, bloques_viejos[i], BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
+                        }
+
+                        bytes_escritos = 0;
+                        for(uint32_t b = 0; b < cant_bloques_necesarios; b++){
+                            uint32_t bytes_a_escribir = tamanio - bytes_escritos;
+                            if(bytes_a_escribir > superbloque.tam_bloque){
+                                bytes_a_escribir = superbloque.tam_bloque;
+                            }
+
+                            uint32_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
+                            memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
+
+
+                            log_info(logger_storage, "## Acceso Bloque- Checkpoint: %s - Bloque: %u", nombre_buscado, bloques_nuevos[b]);
+                            escribir_bloque(path_storage, bloques_nuevos[b], bloque_a_escribir, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
+                            free(bloque_a_escribir);
+
+                            uint32_t valor_fat_siguiente = (b == cant_bloques_necesarios - 1) ? FIN_DE_CADENA : bloques_nuevos[b+1];
+                            escribir_entrada_fat(path_storage, bloques_nuevos[b], valor_fat_siguiente, superbloque.tam_bloque, logger_storage);
+
+                            bytes_escritos += bytes_a_escribir;
+
+                    }
 
                         escribir_entrada_directorio(path_storage, indice_a_usar, nueva_entrada, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
+
+                        marcar_applied(path_journal, id_asiento, logger_storage);
 
                         log_info(logger_storage, "## Guardado Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio);
 

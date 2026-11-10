@@ -16,6 +16,8 @@ void escribir_bloque(char* path, uint32_t numero_bloque, void* contenido, uint32
 
 int buscar_bloque_libre(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger);
 
+uint32_t buscar_n_bloques_libres(char* path, uint32_t cant_necesarios, uint32_t* bloques_encontrados, uint32_t cant_bloques, uint32_t tam_bloque, t_log* logger);
+
 uint32_t leer_entrada_fat(char* path, uint32_t numero_bloque, uint32_t tam_bloque, t_log* logger);
 
 void escribir_entrada_fat(char* path, uint32_t numero_bloque, uint32_t valor, uint32_t tam_bloque, t_log* logger);
