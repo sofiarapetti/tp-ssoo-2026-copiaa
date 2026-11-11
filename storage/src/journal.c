@@ -2,6 +2,8 @@
 #include <unistd.h>
 #include "journal.h"
 #include <string.h>
+#include <stdlib.h>
+#include "bloques.h"
 
 void escribir_registro_journal(char* path_journal, t_registro_journal registro, t_log* logger){
     FILE* archivo = fopen(path_journal, "ab");
@@ -128,4 +130,76 @@ void marcar_applied(char* path_journal, uint32_t id_asiento, t_log* logger){
 
     escribir_registro_journal(path_journal,registro,logger);
 }
+
+void recuperar_journal(char* path_journal, char* path_storage, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger){
+    FILE* archivo = fopen(path_journal, "rb");
+    if(archivo == NULL){
+        return; // como todavia no existe el journal todavia no hay nada para recuperar 
+    }
+
+    uint32_t cant_registros = 0;
+    t_registro_journal registro;
+    while(fread(&registro, sizeof(t_registro_journal), 1, archivo) == 1){
+        cant_registros++;//contamos cuantos registros hay en total
+    }
+    if(cant_registros == 0){
+        fclose(archivo);
+        return; 
+    }
+
+    t_registro_journal* registros = malloc(sizeof(t_registro_journal) * cant_registros);
+    fseek(archivo, 0, SEEK_SET);
+    fread(registros, sizeof(t_registro_journal), cant_registros, archivo);
+    fclose(archivo);
+
+    uint32_t id_maximo = 0;
+    for(uint32_t i = 0; i < cant_registros; i++){
+        if(registros[i].id_asiento > id_maximo){
+            id_maximo = registros[i].id_asiento;
+        }
+    }
+
+    for(uint32_t id = 1;id <= id_maximo; id++){
+        int tiene_commit = 0;
+        int tiene_applied = 0;
+
+        for(uint32_t i= 0; i < cant_registros; i++){
+            if(registros[i].id_asiento == id && registros[i].tipo == REGISTRO_MARCA){
+                if(registros[i].marca == MARCA_COMMIT){
+                    tiene_commit = 1;
+            }
+                if(registros[i].marca == MARCA_APPLIED){
+                    tiene_applied = 1;
+            }
+        }
+    }
+
+    if(!tiene_commit || tiene_applied){
+        log_info(logger, "## Recuperacion - Asiento: %u - DESCARTADO", id);
+        continue; 
+    }
+
+    for(uint32_t i= 0; i<cant_registros; i++){
+        if(registros[i].id_asiento != id){
+            continue;
+        }
+    
+
+    if(registros[i].tipo== REGISTRO_MOD_BLOQUE){
+        escribir_bloque(path_storage, registros[i].numero_bloque, registros[i].contenido_bloque, cant_bloques, tam_bloque, cant_bloques_directorio, logger);
+    }else if (registros[i].tipo == REGISTRO_MOD_FAT){
+        escribir_entrada_fat(path_storage, registros[i].numero_entrada_fat, registros[i].valor_fat, tam_bloque, logger);
+    }else if (registros[i].tipo == REGISTRO_MOD_DIRECTORIO){
+        escribir_entrada_directorio(path_storage, registros[i].indice_directorio, registros[i].entrada_directorio, cant_bloques,tam_bloque, logger);
+        }
+    }
+
+    marcar_applied(path_journal, id, logger);
+
+    log_info(logger, "## Recuperacion - Asiento: %u - APLICADO", id);
+    }
+
+    free(registros);
+}
+
 

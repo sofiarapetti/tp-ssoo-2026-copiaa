@@ -45,5 +45,6 @@ void registrar_mod_fat(char* path_journal, uint32_t id_asiento, uint32_t numero_
 void registrar_mod_directorio(char* path_journal, uint32_t id_asiento, uint32_t indice_directorio, t_entrada_directorio entrada,t_log* logger);
 void marcar_commit(char* path_journal, uint32_t id_asiento, t_log* logger);
 void marcar_applied(char* path_journal, uint32_t id_asiento, t_log* logger);
+void recuperar_journal(char* path_journal, char* path_storage, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger);
 
 #endif
