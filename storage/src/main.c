@@ -67,17 +67,38 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                 resultado = 1; // no existe el checkpoint
             }else{
                 uint32_t tamanio_eliminado = directorio [indice_existente].tamanio;
+
+                uint32_t bloques_a_liberar[superbloque.cant_bloques];
+                uint32_t cant_bloques_a_liberar = 0;
+
                 uint32_t bloque_actual = directorio[indice_existente].primer_bloque;
 
                 while(bloque_actual != FIN_DE_CADENA){
-                    uint32_t siguiente_bloque  = leer_entrada_fat(path_storage, bloque_actual,superbloque.tam_bloque, logger_storage);
-                    escribir_entrada_fat(path_storage, bloque_actual, BLOQUE_LIBRE,superbloque.tam_bloque, logger_storage);
-                    bloque_actual = siguiente_bloque;
+                    bloques_a_liberar[cant_bloques_a_liberar] = bloque_actual;
+                    cant_bloques_a_liberar++;
+                    bloque_actual = leer_entrada_fat(path_storage, bloque_actual, superbloque.tam_bloque, logger_storage);
                 }
 
                 t_entrada_directorio entrada_vacia;
                 memset(&entrada_vacia, 0, sizeof(t_entrada_directorio));
+
+                uint32_t id_asiento = iniciar_asiento(path_journal, logger_storage);
+
+                for(uint32_t i = 0; i < cant_bloques_a_liberar; i++){
+                    registrar_mod_fat(path_journal, id_asiento, bloques_a_liberar[i], BLOQUE_LIBRE, logger_storage);
+                }
+
+                registrar_mod_directorio(path_journal, id_asiento, indice_existente,entrada_vacia, logger_storage);
+
+                marcar_commit(path_journal, id_asiento, logger_storage);
+
+                for(uint32_t i = 0; i < cant_bloques_a_liberar; i++){
+                    escribir_entrada_fat(path_storage, bloques_a_liberar[i], BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
+                }
+
                 escribir_entrada_directorio(path_storage, indice_existente, entrada_vacia, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
+
+                marcar_applied(path_journal, id_asiento, logger_storage);
 
                 log_info(logger_storage, "## Eliminacion Checkpoint: %s - Tamaño: %u completada", nombre_buscado, tamanio_eliminado);
 
