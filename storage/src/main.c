@@ -9,12 +9,15 @@
 #include <sys/stat.h>
 #include "consola.h"
 #include "journal.h"
+#include <unistd.h>
 
 t_log* logger_storage;
 t_config* config_storage;
 
 char path_storage[256];
 char path_journal[256];
+int retardo_acceso_bloque;
+int retardo_commit;
 int cant_bloques;
 int tam_bloque;
 int cant_bloques_directorio;
@@ -250,6 +253,7 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                         }
 
                         registrar_mod_directorio(path_journal, id_asiento, indice_a_usar, nueva_entrada, logger_storage);
+                        usleep(retardo_commit * 1000);
                         marcar_commit(path_journal, id_asiento, logger_storage);
 
                         for(uint32_t i = 0; i < cant_bloques_viejos; i++){
@@ -266,7 +270,7 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                             uint32_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
                             memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
 
-
+                            usleep(retardo_acceso_bloque * 1000);
                             log_info(logger_storage, "## Acceso Bloque- Checkpoint: %s - Bloque: %u", nombre_buscado, bloques_nuevos[b]);
                             escribir_bloque(path_storage, bloques_nuevos[b], bloque_a_escribir, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
                             free(bloque_a_escribir);
@@ -337,11 +341,15 @@ int main(int argc, char* argv[]) {
     cant_bloques = config_get_int_value(config_storage, "CANT_BLOQUES");
     tam_bloque = config_get_int_value(config_storage, "TAM_BLOQUE");
     cant_bloques_directorio = config_get_int_value(config_storage, "BLOQUES_DIRECTORIO");
+    retardo_acceso_bloque = config_get_int_value(config_storage, "RETARDO_ACCESO_BLOQUE");
+    retardo_commit = config_get_int_value(config_storage, "RETARDO_COMMIT");
 
     if(!inicializar_filesystem(path_storage, cant_bloques,tam_bloque, cant_bloques_directorio, logger_storage)){
         log_error(logger_storage, "No se pudo inicializar el filesystem.");
         return EXIT_FAILURE;
     }
+
+    recuperar_journal(path_journal, path_storage, cant_bloques, tam_bloque, cant_bloques_directorio, logger_storage);
 
     char* puerto_escucha = config_get_string_value(config_storage, "PUERTO_ESCUCHA");
     int socket_servidor = iniciar_servidor_escucha(puerto_escucha);

@@ -134,6 +134,7 @@ void marcar_applied(char* path_journal, uint32_t id_asiento, t_log* logger){
 void recuperar_journal(char* path_journal, char* path_storage, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger){
     FILE* archivo = fopen(path_journal, "rb");
     if(archivo == NULL){
+        log_error(logger, "## DEBUG - no se pudo abrir el journal en: %s", path_journal);
         return; // como todavia no existe el journal todavia no hay nada para recuperar 
     }
 
@@ -142,6 +143,8 @@ void recuperar_journal(char* path_journal, char* path_storage, uint32_t cant_blo
     while(fread(&registro, sizeof(t_registro_journal), 1, archivo) == 1){
         cant_registros++;//contamos cuantos registros hay en total
     }
+    log_info(logger, "##DEBUG - cantidad de registros leidos del journal: %u", cant_registros);
+
     if(cant_registros == 0){
         fclose(archivo);
         return; 
