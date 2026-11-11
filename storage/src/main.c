@@ -333,12 +333,14 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    logger_storage = log_create("storage.log", "STORAGE", 1, LOG_LEVEL_INFO);
+    
     config_storage = config_create(argv[1]);
     if (config_storage == NULL) {
-        log_error(logger_storage, "No se pudo abrir el archivo de configuración: %s", argv[1]);
+        printf("No se pudo abrir el archivo de configuración: %s\n", argv[1]);
         return EXIT_FAILURE;
     }
+
+    logger_storage = log_create("storage.log", "STORAGE", 1, log_level_from_string(config_get_string_value(config_storage, "LOG_LEVEL")));
 
 
     char* path_storage_dir = config_get_string_value(config_storage, "PATH_STORAGE");

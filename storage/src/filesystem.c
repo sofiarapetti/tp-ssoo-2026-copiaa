@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "bloques.h"
 
 static int formatear_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger) {
     FILE* archivo = fopen(path, "wb+");
@@ -27,7 +28,7 @@ static int formatear_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_
     free(ceros_superbloque);
 
     //2. FAT: una entrada en 0 (libre) por cada bloque de datos 
-    uint32_t entrada_fat_libre = 0;
+    uint32_t entrada_fat_libre = BLOQUE_LIBRE;
     for (uint32_t i = 0; i < cant_bloques; i++){
         fwrite(&entrada_fat_libre, sizeof(uint32_t), 1, archivo);
     }
