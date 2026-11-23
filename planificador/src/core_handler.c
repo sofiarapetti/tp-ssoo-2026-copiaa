@@ -4,6 +4,7 @@
 #include <string.h>
 #include "core_handler.h"
 #include "planificador.h"
+#include "servicios.h"
 
 typedef struct {
     int socket;
@@ -22,6 +23,26 @@ static void* temporizador_quantum(void* arg) {
     }
     pthread_mutex_unlock(&ctx->mutex_flag);
     return NULL;
+}
+
+static t_list* parsear_pares_memoria(char* texto_pares) {
+    t_list* lista = list_create();
+    if (texto_pares == NULL) return lista;
+
+    char* saveptr = NULL;
+    char* token = strtok_r(texto_pares, " ", &saveptr);
+    while (token != NULL) {
+        uint32_t dir_fisica = 0;
+        uint32_t tamanio = 0;
+        if (sscanf(token, "%u;%u", &dir_fisica, &tamanio) == 2) {
+            par_memoria_t* par = malloc(sizeof(par_memoria_t));
+            par->direccion_fisica = dir_fisica;
+            par->tamanio = tamanio;
+            list_add(lista, par);
+        }
+        token = strtok_r(NULL, " ", &saveptr);
+    }
+    return lista;
 }
 
 static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
@@ -46,6 +67,50 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     pthread_mutex_lock(&cx->mutex_flag);
     enviar_paquete_seguro(cx->socket, paquete, sizeof(paquete));
     pthread_mutex_unlock(&cx->mutex_flag);
+}
+
+static void atender_checkpoint(char* nombre_syscall, t_job* job, char* nombre_cp, t_list* pares){}
+
+static void atender_syscall_bloqueante(t_job* job){
+    job->cant_syscalls++;
+    log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
+            job->jid, job->contexto.parametros_de_la_syscall);
+
+    char buffer[256];
+    strncpy(buffer, job->contexto.parametros_de_la_syscall, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+
+    char* resto = NULL;
+    char* nombre_syscall = strtok_r(buffer, " ", &resto);
+    if (nombre_syscall == NULL) return;
+
+    if (strcmp(nombre_syscall, "EXIT") == 0) {
+        planificador_finalizar_job(job, "EXIT");
+        return;
+    }
+
+    planificador_bloquear_job(job);
+
+    if (servicios_es_servicio(nombre_syscall)) {
+        char* nombre_archivo = NULL;
+        if (strcmp(nombre_syscall, "LOAD_BATCH") == 0) {
+            nombre_archivo = strtok_r(NULL, " ", &resto);
+        }
+        t_list* pares = parsear_pares_memoria(resto);
+        servicios_encolar(nombre_syscall, job, nombre_archivo, pares);
+        return;
+    }
+
+    if (strcmp(nombre_syscall, "SAVE_CHECKPOINT") == 0 ||
+        strcmp(nombre_syscall, "LOAD_CHECKPOINT") == 0 ||
+        strcmp(nombre_syscall, "DELETE_CHECKPOINT") == 0) {
+
+        char* nombre_cp = strtok_r(NULL, " ", &resto);
+        t_list* pares = parsear_pares_memoria(resto);
+
+        atender_checkpoint(nombre_syscall, job, nombre_cp, pares);
+        return;
+    }
 }
 
 void* atender_core(void* socket_core_ptr) {
@@ -132,21 +197,9 @@ void* atender_core(void* socket_core_ptr) {
 
         
         if (motivo == SYSCALL_BLOQUEANTE) {
-            job->cant_syscalls++;
-            log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
-                     job->jid, job->contexto.parametros_de_la_syscall);
-
-
-            if (strcmp(job->contexto.parametros_de_la_syscall, "EXIT") == 0) {
-                planificador_finalizar_job(job, "EXIT");
-            } else {
-                planificador_cambiar_estado(job, ESTADO_READY);
-                pthread_mutex_lock(&mutex_colas);
-                list_add(cola_ready, job);
-                pthread_mutex_unlock(&mutex_colas);
-                sem_post(&sem_hay_ready);
-            }
-        } else if (motivo == FIN_DE_QUANTUM) {
+            atender_syscall_bloqueante(job);
+            } 
+        else if (motivo == FIN_DE_QUANTUM) {
             log_info(logger_planificador, "## (%u) - Desalojado por fin de quantum", job->jid);
             planificador_cambiar_estado(job, ESTADO_READY);
             pthread_mutex_lock(&mutex_colas);
