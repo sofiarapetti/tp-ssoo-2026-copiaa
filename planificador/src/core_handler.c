@@ -12,6 +12,13 @@ typedef struct {
     pthread_mutex_t mutex_flag;   // protege el flag Y las escrituras al socket
 } contexto_hilo_core_t;
 
+typedef struct {
+    char* nombre_syscall;
+    t_job* job;
+    char* nombre_cp;
+    t_list* pares;
+} peticion_cp_t;
+
 static void* temporizador_quantum(void* arg) {
     contexto_hilo_core_t* ctx = (contexto_hilo_core_t*) arg;
     usleep(g_rr_quantum * 1000);
@@ -69,7 +76,97 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     pthread_mutex_unlock(&cx->mutex_flag);
 }
 
-static void atender_checkpoint(char* nombre_syscall, t_job* job, char* nombre_cp, t_list* pares){}
+static uint32_t calcular_tamanio_pares(t_list* pares) {
+    uint32_t total = 0;
+    for (int i = 0; i < list_size(pares); i++) {
+        par_memoria_t* par = list_get(pares, i);
+        total += par->tamanio;
+    }
+    return total;
+}
+
+static void* hilo_atender_checkpoint(void* arg) {
+    peticion_cp_t* pet = (peticion_cp_t*) arg;
+    t_job* job = pet->job;
+
+    if (strcmp(pet->nombre_syscall, "SAVE_CHECKPOINT") == 0) {
+        uint32_t total = calcular_tamanio_pares(pet->pares);
+        unsigned char* buffer = malloc(total);
+        uint32_t offset = 0;
+        bool lectura_ok = true;
+
+        // 1. Juntamos todos los fragmentos de memoria física en un solo buffer
+        for (int i = 0; i < list_size(pet->pares); i++) {
+            par_memoria_t* par = list_get(pet->pares, i);
+            void* fragmento = placa_leer_memoria(job->jid, par->direccion_fisica, par->tamanio);
+            if (fragmento == NULL) {
+                lectura_ok = false;
+                break;
+            }
+            memcpy(buffer + offset, fragmento, par->tamanio);
+            offset += par->tamanio;
+            free(fragmento);
+        }
+
+        // 2. Deslockeamos las páginas apenas terminamos de operar sobre la memoria
+        placa_deslockear_paginas(job->jid);
+
+        // 3. Mandamos a persistir al Storage
+        if (lectura_ok && storage_guardar_checkpoint(pet->nombre_cp, buffer, total) > 0) {
+            planificador_desbloquear_job(job);
+        } else {
+            planificador_finalizar_job(job, "ERROR_SAVE_CHECKPOINT");
+        }
+        free(buffer);
+
+    } else if (strcmp(pet->nombre_syscall, "LOAD_CHECKPOINT") == 0) {
+        uint32_t total = calcular_tamanio_pares(pet->pares);
+
+        // 1. Pedimos el contenido completo al Storage
+        unsigned char* buffer = storage_cargar_checkpoint(pet->nombre_cp, total);
+
+        if (buffer != NULL) {
+            // 2. Escribimos cada fragmento en las direcciones físicas correspondientes
+            uint32_t offset = 0;
+            for (int i = 0; i < list_size(pet->pares); i++) {
+                par_memoria_t* par = list_get(pet->pares, i);
+                placa_escribir_memoria(job->jid, par->direccion_fisica, buffer + offset, par->tamanio);
+                offset += par->tamanio;
+            }
+            free(buffer);
+
+            placa_deslockear_paginas(job->jid);
+            planificador_desbloquear_job(job);
+        } else {
+            // Si no existe en Storage, igual hay que deslockear las páginas antes de finalizar
+            placa_deslockear_paginas(job->jid);
+            planificador_finalizar_job(job, "ERROR_LOAD_CHECKPOINT");
+        }
+
+    } else if (strcmp(pet->nombre_syscall, "DELETE_CHECKPOINT") == 0) {
+        // No opera sobre memoria ni finaliza el Job si no existe
+        storage_eliminar_checkpoint(pet->nombre_cp);
+        planificador_desbloquear_job(job);
+    }
+
+    free(pet->nombre_syscall);
+    free(pet->nombre_cp);
+    list_destroy_and_destroy_elements(pet->pares, free);
+    free(pet);
+    return NULL;
+}
+
+static void atender_checkpoint(char* nombre_syscall, t_job* job, char* nombre_cp, t_list* pares) {
+    peticion_cp_t* pet = malloc(sizeof(peticion_cp_t));
+    pet->nombre_syscall = strdup(nombre_syscall);
+    pet->job = job;
+    pet->nombre_cp = nombre_cp; // ya viene con strdup desde atender_syscall_bloqueante
+    pet->pares = pares;
+
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, hilo_atender_checkpoint, pet);
+    pthread_detach(hilo);
+}
 
 static void atender_syscall_bloqueante(t_job* job){
     job->cant_syscalls++;

@@ -21,6 +21,7 @@ t_list* jobs_block;
 
 pthread_mutex_t mutex_colas;
 pthread_mutex_t mutex_placa;
+pthread_mutex_t mutex_storage;
 sem_t sem_hay_ready;
 sem_t sem_hay_cupo_multiprog;
 
@@ -40,6 +41,7 @@ void planificador_inicializar(t_config* config) {
 
     pthread_mutex_init(&mutex_colas, NULL);
     pthread_mutex_init(&mutex_placa, NULL);
+    pthread_mutex_init(&mutex_storage, NULL);
     sem_init(&sem_hay_ready, 0, 0);
 
     g_algoritmo = parsear_algoritmo(config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
@@ -351,4 +353,72 @@ void planificador_finalizar_job(t_job* job, const char* motivo) {
     job_destruir(job);
 
     sem_post(&sem_hay_cupo_multiprog); 
+}
+
+int storage_guardar_checkpoint(char* nombre, void* datos, uint32_t tamanio) {
+    if (fd_conexion_storage < 0 || nombre == NULL) return -1;
+
+    codigo_operacion_e op = GUARDAR_CHECKPOINT;
+    uint32_t tam_nombre = strlen(nombre) + 1;
+    uint32_t respuesta = 0;
+
+    pthread_mutex_lock(&mutex_storage);
+    enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+    enviar_paquete_seguro(fd_conexion_storage, &tamanio, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_storage, datos, tamanio);
+
+    if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0) {
+        respuesta = 0;
+    }
+    pthread_mutex_unlock(&mutex_storage);
+
+    return (respuesta == 1) ? 1 : -1;
+}
+
+void* storage_cargar_checkpoint(char* nombre, uint32_t tamanio_esperado) {
+    if (fd_conexion_storage < 0 || nombre == NULL) return NULL;
+
+    codigo_operacion_e op = CARGAR_CHECKPOINT;
+    uint32_t tam_nombre = strlen(nombre) + 1;
+    uint32_t respuesta = 0;
+
+    pthread_mutex_lock(&mutex_storage);
+    enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+
+    if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0 || respuesta != 1) {
+        pthread_mutex_unlock(&mutex_storage);
+        return NULL;
+    }
+
+    void* buffer = malloc(tamanio_esperado);
+    if (recibir_paquete_seguro(fd_conexion_storage, buffer, tamanio_esperado) <= 0) {
+        free(buffer);
+        pthread_mutex_unlock(&mutex_storage);
+        return NULL;
+    }
+    pthread_mutex_unlock(&mutex_storage);
+
+    return buffer;
+}
+
+int storage_eliminar_checkpoint(char* nombre) {
+    if (fd_conexion_storage < 0 || nombre == NULL) return -1;
+
+    codigo_operacion_e op = ELIMINAR_CHECKPOINT;
+    uint32_t tam_nombre = strlen(nombre) + 1;
+    uint32_t respuesta = 0;
+
+    pthread_mutex_lock(&mutex_storage);
+    enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+
+    recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t));
+    pthread_mutex_unlock(&mutex_storage);
+
+    return (int)respuesta;
 }

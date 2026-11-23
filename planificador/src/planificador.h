@@ -37,6 +37,7 @@ extern t_log* logger_planificador;
 extern t_config* config_planificador;
 extern int fd_conexion_placa;
 extern int fd_conexion_storage;
+extern pthread_mutex_t mutex_storage;
 
 void planificador_inicializar(t_config* config);
 uint32_t planificador_agregar_job_new(char* path_pseudocodigo);
@@ -58,4 +59,8 @@ void placa_deslockear_paginas(uint32_t jid);
 void placa_finalizar_job(uint32_t jid);
 void* placa_leer_memoria(uint32_t jid, uint32_t direccion_fisica, uint32_t tamanio);
 int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* contenido, uint32_t tamanio);
+
+int storage_guardar_checkpoint(char* nombre, void* datos, uint32_t tamanio);
+void* storage_cargar_checkpoint(char* nombre, uint32_t tamanio_esperado);
+int storage_eliminar_checkpoint(char* nombre);
 #endif
