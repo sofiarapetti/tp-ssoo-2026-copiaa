@@ -283,13 +283,6 @@ void* hilo_largo_plazo(void* arg) {
 
 // ---------- CORTO PLAZO ----------
 
-static void calcular_prioridad(t_job* job){
-    double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
-    double estimacion = job->estimacion_proxima_rafaga;
-    if(estimacion > 0.0)
-    job->prioridad = (espera + estimacion) / estimacion;
-}
-
 void calcular_prioridad_debug(t_job* job){
     double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
     double estimacion = job->estimacion_proxima_rafaga;
@@ -299,18 +292,15 @@ void calcular_prioridad_debug(t_job* job){
          job->jid, job->prioridad, job->estimacion_proxima_rafaga);
 }
 
-static bool comparador_prioridad(void* a, void*b){
-    t_job* job_a = (t_job*)a;
-    t_job* job_b = (t_job*)b;
-
-    calcular_prioridad(job_a);
-    calcular_prioridad(job_b);
-
-    return job_a->prioridad > job_b->prioridad;
+static void calcular_prioridades_ready(t_list* lista) {
+    for (int i = 0; i < list_size(lista); i++) {
+        t_job* job = list_get(lista, i);
+        calcular_prioridad_debug(job); // actualiza job->prioridad y loguea
+    }
 }
 
-void ordenar_cola_ready(t_list* cola_ready){
-    list_sort(cola_ready, comparador_prioridad);
+static bool comparador_prioridad(void* a, void* b) {
+    return ((t_job*)a)->prioridad > ((t_job*)b)->prioridad;
 }
 
 static t_job* extraer_proximo_job() {
@@ -319,7 +309,8 @@ static t_job* extraer_proximo_job() {
     
     if (list_size(cola_ready) > 0) {
         if(g_algoritmo == ALGO_HRRN){
-            ordenar_cola_ready(cola_ready);
+            calcular_prioridades_ready(cola_ready);
+            list_sort(cola_ready, comparador_prioridad);
         }
         // Para FIFO y RR alcanza con FIFO puro sobre la cola
         job = list_remove(cola_ready, 0);

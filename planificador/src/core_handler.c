@@ -104,7 +104,7 @@ static bool atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     }
 
     char paquete[sizeof(codigo_operacion_e) + sizeof(uint32_t)];
-    codigo_operacion_e op = RESPUESTA_SYSCALL;
+    codigo_operacion_e op = job_sigue_ejecutando ? RESPUESTA_SYSCALL : FINALIZAR_JOB;
     memcpy(paquete, &op, sizeof(codigo_operacion_e));
     memcpy(paquete + sizeof(codigo_operacion_e), &respuesta, sizeof(uint32_t));
 
@@ -199,7 +199,7 @@ static void atender_checkpoint(char* nombre_syscall, t_job* job, char* nombre_cp
     peticion_cp_t* pet = malloc(sizeof(peticion_cp_t));
     pet->nombre_syscall = strdup(nombre_syscall);
     pet->job = job;
-    pet->nombre_cp = nombre_cp; // ya viene con strdup desde atender_syscall_bloqueante
+    pet->nombre_cp = nombre_cp ? strdup(nombre_cp) : NULL;
     pet->pares = pares;
 
     pthread_t hilo;
@@ -209,8 +209,6 @@ static void atender_checkpoint(char* nombre_syscall, t_job* job, char* nombre_cp
 
 static void atender_syscall_bloqueante(t_job* job){
     job->cant_syscalls++;
-    log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
-            job->jid, job->contexto.parametros_de_la_syscall);
 
     char buffer[256];
     strncpy(buffer, job->contexto.parametros_de_la_syscall, sizeof(buffer) - 1);
@@ -219,6 +217,9 @@ static void atender_syscall_bloqueante(t_job* job){
     char* resto = NULL;
     char* nombre_syscall = strtok_r(buffer, " ", &resto);
     if (nombre_syscall == NULL) return;
+
+       log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
+            job->jid, nombre_syscall);
 
     if (strcmp(nombre_syscall, "EXIT") == 0) {
         planificador_finalizar_job(job, "EXIT");
@@ -247,6 +248,10 @@ static void atender_syscall_bloqueante(t_job* job){
         atender_checkpoint(nombre_syscall, job, nombre_cp, pares);
         return;
     }
+
+    // Si no fue EXIT, ni un servicio, ni un checkpoint:
+    log_error(logger_planificador, "## (%u) - Syscall bloqueante desconocida: %s", job->jid, nombre_syscall);
+    planificador_finalizar_job(job, "SYSCALL_DESCONOCIDA");
 }
 
 static void* hilo_atender_page_fault(void* arg) {
@@ -289,7 +294,7 @@ void* atender_core(void* socket_core_ptr) {
     while (1) {
         
         t_job* job = planificador_obtener_siguiente_job();
-        if (job == NULL) break;
+        if (job == NULL) continue;
 
         job->socket_core_asignado = socket_core;
         planificador_cambiar_estado(job, ESTADO_EXEC);
@@ -360,6 +365,7 @@ void* atender_core(void* socket_core_ptr) {
         list_remove_element(jobs_exec, job);
         pthread_mutex_unlock(&mutex_colas);
 
+        job->socket_core_asignado = -1;
         
         if (fallo_alloc){
             planificador_finalizar_job(job, "ERROR_ALLOC_SIN_ESPACIO");
@@ -378,8 +384,10 @@ void* atender_core(void* socket_core_ptr) {
             pthread_mutex_unlock(&mutex_colas);
             sem_post(&sem_hay_ready);
         }
+        else{
+            planificador_finalizar_job(job, "MOTIVO_DESCONOCIDO");
+        }
 
-        job->socket_core_asignado = -1;
     }
 
     close(socket_core);

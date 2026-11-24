@@ -15,7 +15,7 @@ const char* estado_to_string(estado_job_e estado) {
 }
 
 t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
-    t_job* job = malloc(sizeof(t_job));
+    t_job* job = calloc(1, sizeof(t_job));
     job->jid = jid;
     job->estado = ESTADO_NEW;
     job->path_pseudocodigo = strdup(path_pseudocodigo);

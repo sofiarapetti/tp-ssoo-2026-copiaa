@@ -50,7 +50,6 @@ void* hilo_largo_plazo(void* arg);
 t_job* planificador_obtener_siguiente_job(void);
 
 void planificador_finalizar_job(t_job* job, const char* motivo);
-void planificador_recibir_syscall_bloqueante(t_job* job, codigo_operacion_e motivo);
 
 uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio);
 uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica);
