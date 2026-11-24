@@ -29,6 +29,9 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    char* log_level_str = config_get_string_value(config_planificador, "LOG_LEVEL");
+    logger_planificador = log_create("planificador.log", "PLANIFICADOR", 1, log_level_from_string(log_level_str));
+
     planificador_inicializar(config_planificador);
     servicios_inicializar();
 
