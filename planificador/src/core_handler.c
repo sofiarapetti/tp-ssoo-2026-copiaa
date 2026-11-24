@@ -19,6 +19,11 @@ typedef struct {
     t_list* pares;
 } peticion_cp_t;
 
+typedef struct {
+    t_job* job;
+    uint32_t nro_pagina;
+} peticion_pf_t;
+
 static void* temporizador_quantum(void* arg) {
     contexto_hilo_core_t* ctx = (contexto_hilo_core_t*) arg;
     usleep(g_rr_quantum * 1000);
@@ -244,6 +249,29 @@ static void atender_syscall_bloqueante(t_job* job){
     }
 }
 
+static void* hilo_atender_page_fault(void* arg) {
+    peticion_pf_t* pf = (peticion_pf_t*) arg;
+    placa_cargar_pagina(pf->job->jid, pf->nro_pagina);
+    planificador_desbloquear_job(pf->job);
+    free(pf);
+    return NULL;
+}
+
+static void atender_page_fault(t_job* job) {
+    job->cant_page_faults++;
+    uint32_t nro_pagina = (uint32_t) strtoul(job->contexto.parametros_de_la_syscall, NULL, 10);
+
+    planificador_bloquear_job(job);
+
+    peticion_pf_t* pf = malloc(sizeof(peticion_pf_t));
+    pf->job = job;
+    pf->nro_pagina = nro_pagina;
+
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, hilo_atender_page_fault, pf);
+    pthread_detach(hilo);
+}
+
 void* atender_core(void* socket_core_ptr) {
     int socket_core = *(int*)socket_core_ptr;
     free(socket_core_ptr);
@@ -310,6 +338,7 @@ void* atender_core(void* socket_core_ptr) {
 
         if (contexto_devuelto == NULL) {
             
+            placa_deslockear_paginas(job->jid);
             pthread_mutex_lock(&mutex_colas);
             list_remove_element(jobs_exec, job);
             planificador_cambiar_estado(job, ESTADO_READY);
@@ -338,6 +367,9 @@ void* atender_core(void* socket_core_ptr) {
         else if (motivo == SYSCALL_BLOQUEANTE) {
             atender_syscall_bloqueante(job);
             } 
+        else if (motivo == ERROR_PAGE_FAULT) {
+            atender_page_fault(job);
+        }
         else if (motivo == FIN_DE_QUANTUM) {
             log_info(logger_planificador, "## (%u) - Desalojado por fin de quantum", job->jid);
             planificador_cambiar_estado(job, ESTADO_READY);

@@ -240,6 +240,24 @@ int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* conten
         return 1;
 }
 
+uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina) {
+    if (fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
+
+    codigo_operacion_e operacion = CARGAR_PAGINA;
+    uint32_t ack = RESPUESTA_ERROR_PLACA;
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &nro_pagina, sizeof(uint32_t));
+    if (recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t)) <= 0) {
+        ack = RESPUESTA_ERROR_PLACA;
+    }
+    pthread_mutex_unlock(&mutex_placa);
+
+    return ack;
+}
+
 void* hilo_largo_plazo(void* arg) {
     while (1) {
         sem_wait(&sem_hay_cupo_multiprog); 
