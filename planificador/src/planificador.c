@@ -158,7 +158,7 @@ uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica){
     enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_placa, &direccion_logica, sizeof(uint32_t));
     if(recibir_paquete_seguro(fd_conexion_placa, &tamanio_liberado, sizeof(uint32_t)) <= 0)
-        direccion_logica = RESPUESTA_ERROR_PLACA;
+        tamanio_liberado = RESPUESTA_ERROR_PLACA;
     pthread_mutex_unlock(&mutex_placa);
 
     return tamanio_liberado;
@@ -173,7 +173,7 @@ void placa_deslockear_paginas(uint32_t jid){
     pthread_mutex_lock(&mutex_placa);
     enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
     enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
-    enviar_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
     pthread_mutex_unlock(&mutex_placa);
 
     log_info(logger_planificador, "## (%u) - Deslockeo de páginas", jid);
@@ -188,7 +188,7 @@ void placa_finalizar_job(uint32_t jid){
     pthread_mutex_lock(&mutex_placa);
     enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
     enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
-    enviar_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
     pthread_mutex_unlock(&mutex_placa);
 }
 
@@ -211,7 +211,7 @@ void* placa_leer_memoria(uint32_t jid, uint32_t direccion_fisica, uint32_t taman
             return NULL;
         }
 
-        log_info(logger_planificador, "## (%u) - Lectura - Dirección Física: %u - tamaño: %u",
+        log_info(logger_planificador, "## (%u) - Lectura - Dirección Física: %u - Tamaño: %u",
                     jid, direccion_fisica, tamanio);
 
         return contenido;
@@ -234,7 +234,7 @@ int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* conten
 
         if(resultado <= 0) return -1;
 
-        log_info(logger_planificador, "## (%u) - Escritura - Dirección Física: %u - tamaño: %u",
+        log_info(logger_planificador, "## (%u) - Escritura - Dirección Física: %u - Tamaño: %u",
                     jid, direccion_fisica, tamanio);
 
         return 1;
