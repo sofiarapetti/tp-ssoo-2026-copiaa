@@ -52,7 +52,8 @@ static t_list* parsear_pares_memoria(char* texto_pares) {
     return lista;
 }
 
-static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
+// Devuelve true si el Job sigue ejecutando en el Core, false si hubo que finalizarlo (ej. fallo de ALLOC)
+static bool atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
     char buffer[256];
     strncpy(buffer, ctx->parametros_de_la_syscall, sizeof(buffer) - 1);
     buffer[sizeof(buffer) - 1] = '\0';
@@ -63,8 +64,39 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     log_info(logger_planificador, "## (%u) - Solicitó syscall: %s", job->jid, nombre ? nombre : "");
 
     uint32_t respuesta = 0;
-    if (nombre && strcmp(nombre, "INIT_JOB") == 0 && resto && *resto)
-        respuesta = planificador_agregar_job_new(resto);
+    bool job_sigue_ejecutando = true;
+
+    if (nombre != NULL) {
+        if (strcmp(nombre, "INIT_JOB") == 0 && resto && *resto) {
+            respuesta = planificador_agregar_job_new(resto);
+
+        } else if (strcmp(nombre, "ALLOC") == 0 && resto && *resto) {
+            uint32_t tamanio = (uint32_t) strtoul(resto, NULL, 10);
+            respuesta = placa_asignar_espacio(job->jid, tamanio);
+
+            if (respuesta == RESPUESTA_ERROR_PLACA) {
+                // La Placa no tiene espacio en Offload -> hay que finalizar el Job
+                job_sigue_ejecutando = false;
+            } else {
+                job->memoria_dinamica_actual += tamanio;
+                if (job->memoria_dinamica_actual > job->memoria_dinamica_maxima) {
+                    job->memoria_dinamica_maxima = job->memoria_dinamica_actual;
+                }
+            }
+
+        } else if (strcmp(nombre, "FREE") == 0 && resto && *resto) {
+            uint32_t dir_logica = (uint32_t) strtoul(resto, NULL, 10);
+            uint32_t liberado = placa_liberar_espacio(job->jid, dir_logica);
+            if (liberado != RESPUESTA_ERROR_PLACA) {
+                if (job->memoria_dinamica_actual >= liberado) {
+                    job->memoria_dinamica_actual -= liberado;
+                } else {
+                    job->memoria_dinamica_actual = 0;
+                }
+            }
+            respuesta = liberado;
+        }
+    }
 
     char paquete[sizeof(codigo_operacion_e) + sizeof(uint32_t)];
     codigo_operacion_e op = RESPUESTA_SYSCALL;
@@ -74,6 +106,8 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     pthread_mutex_lock(&cx->mutex_flag);
     enviar_paquete_seguro(cx->socket, paquete, sizeof(paquete));
     pthread_mutex_unlock(&cx->mutex_flag);
+
+    return job_sigue_ejecutando;
 }
 
 static uint32_t calcular_tamanio_pares(t_list* pares) {
@@ -253,8 +287,13 @@ void* atender_core(void* socket_core_ptr) {
 
         
         contexto_ejecucion_t* contexto_devuelto;
+        bool fallo_alloc = false;
         while ((contexto_devuelto = recibir_contexto_por_red(socket_core)) != NULL &&contexto_devuelto->motivo_del_desalojo == SYSCALL_NO_BLOQUEANTE) {
-        atender_syscall_no_bloqueante(&ctx_quantum, job, contexto_devuelto);
+        bool sigue = atender_syscall_no_bloqueante(&ctx_quantum, job, contexto_devuelto);
+        if (!sigue) {
+        fallo_alloc = true;
+        break; // dejamos contexto_devuelto sin liberar para procesarlo abajo como salida
+        }
         free(contexto_devuelto);
         }
 
@@ -293,7 +332,10 @@ void* atender_core(void* socket_core_ptr) {
         pthread_mutex_unlock(&mutex_colas);
 
         
-        if (motivo == SYSCALL_BLOQUEANTE) {
+        if (fallo_alloc){
+            planificador_finalizar_job(job, "ERROR_ALLOC_SIN_ESPACIO");
+        }
+        else if (motivo == SYSCALL_BLOQUEANTE) {
             atender_syscall_bloqueante(job);
             } 
         else if (motivo == FIN_DE_QUANTUM) {
