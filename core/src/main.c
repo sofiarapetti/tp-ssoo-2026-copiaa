@@ -9,6 +9,7 @@
 #include <utils/utils.h>
 #include "mmu.h"
 #include "entrenamiento.h"
+#include "syscalls.h"
 
 t_log* logger_core;
 t_config* config_core;
@@ -35,7 +36,7 @@ uint32_t* obtener_registro(registros_cpu_t* regs, char* nombre_reg) {
 }
 
 // El valor puede ser el nombre de un registro o un número
-static uint32_t obtener_valor(registros_cpu_t* regs, char* token) {
+uint32_t obtener_valor(registros_cpu_t* regs, char* token) {
     uint32_t* reg = obtener_registro(regs, token);
     if (reg != NULL) return *reg;
     return (uint32_t) strtoul(token, NULL, 10);
@@ -73,7 +74,7 @@ char* solicitar_instruccion_a_placa(int socket_placa, uint32_t jid, uint32_t pc)
 }
 
 // ---------------------------------------------------------------
-// INIT_JOB (syscall NO bloqueante): el Core espera la respuesta y sigue
+// Mensajes del Planificador
 // ---------------------------------------------------------------
 // Protocolo Planificador -> Core: todo mensaje empieza con un codigo_operacion_e
 //   EJECUTAR_JOB       + contexto completo
@@ -97,7 +98,7 @@ static contexto_ejecucion_t* esperar_job(int sock) {
     return NULL;
 }
 
-static void esperar_respuesta_syscall(int sock) {
+static uint32_t esperar_respuesta_syscall(int sock) {
     codigo_operacion_e op;
     while (recibir_paquete_seguro(sock, &op, sizeof(codigo_operacion_e)) > 0) {
         if (op == FIN_DE_QUANTUM) {
@@ -106,29 +107,40 @@ static void esperar_respuesta_syscall(int sock) {
         }
         if (op == RESPUESTA_SYSCALL) {
             uint32_t valor = 0;
-            recibir_paquete_seguro(sock, &valor, sizeof(uint32_t));
-            return;
+            if (recibir_paquete_seguro(sock, &valor, sizeof(uint32_t)) <= 0) return RESPUESTA_ERROR_PLACA;
+            return valor;
         }
     }
+    return RESPUESTA_ERROR_PLACA;   // Planificador desconectado
 }
 
 
+// Syscall NO bloqueante genérica (INIT_JOB, ALLOC, FREE):
 //   Core -> Planificador: contexto con motivo SYSCALL_NO_BLOQUEANTE
-//                         y parametros_de_la_syscall = "INIT_JOB <archivo>"
-//   Planificador -> Core: RESPUESTA_SYSCALL + uint32_t (JID del Job creado)
-static void syscall_init_job(int socket_planificador, contexto_ejecucion_t* contexto, char* archivo) {
+//                         y parametros_de_la_syscall = "<NOMBRE> <argumentos>"
+//   Planificador -> Core: RESPUESTA_SYSCALL + uint32_t
+// Devuelve el valor de la respuesta (JID creado, dirección lógica, etc.)
+uint32_t syscall_no_bloqueante(int socket_planificador, contexto_ejecucion_t* contexto, const char* texto) {
     contexto->motivo_del_desalojo = SYSCALL_NO_BLOQUEANTE;
-    snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall),
-             "INIT_JOB %s", archivo);
+    snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall), "%s", texto);
 
     enviar_contexto_por_red(socket_planificador, contexto);
-
-    esperar_respuesta_syscall(socket_planificador);
+    uint32_t respuesta = esperar_respuesta_syscall(socket_planificador);
 
     contexto->parametros_de_la_syscall[0] = '\0';
+    return respuesta;
+}
+
+static void syscall_init_job(int socket_planificador, contexto_ejecucion_t* contexto, char* archivo) {
+    char texto[sizeof(contexto->parametros_de_la_syscall)];
+    snprintf(texto, sizeof(texto), "INIT_JOB %s", archivo);
+    syscall_no_bloqueante(socket_planificador, contexto, texto);
 }
 
 // DECODE + EXECUTE
+// Regla del PC: cada instrucción lo suma 1 al terminar, salvo que ella misma lo
+// modifique (JNZ tomado). Si hay Page Fault NO se suma, para reintentar la instrucción.
+// Devuelve 1 si el Job sigue en este Core, 0 si hay que devolverlo al Planificador.
 int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador, char* instruccion_raw) {
     char** tokens = string_split(instruccion_raw, " ");
     char* op = tokens[0];
@@ -181,6 +193,7 @@ int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador
         continuar = ejecutar_entrenamiento(contexto, tokens);
     }
     else if (strcmp(op, "INIT_JOB") == 0) {
+        // El PC se suma ANTES de enviar: el Planificador guarda este contexto
         regs->program_counter++;
         syscall_init_job(socket_planificador, contexto, tokens[1]);
         // No bloquea: el Job sigue ejecutando en este Core
@@ -192,17 +205,17 @@ int ejecutar_instruccion(contexto_ejecucion_t* contexto, int socket_planificador
         continuar = 0;
     }
     else {
-        // Resto de las syscalls (todavía no implementadas en el Planificador)
-        regs->program_counter++;
-        contexto->motivo_del_desalojo = SYSCALL_BLOQUEANTE;
-        snprintf(contexto->parametros_de_la_syscall, sizeof(contexto->parametros_de_la_syscall), "%s", op);
-        continuar = 0;
+        // ALLOC, FREE, LOAD_BATCH, LABEL, REPORT y checkpoints
+        continuar = ejecutar_syscall(contexto, socket_planificador, tokens);
     }
 
     string_array_destroy(tokens);
     return continuar;
 }
 
+// Check Interrupt sin bloquear: MSG_DONTWAIT evita quedarse esperando un mensaje
+// que quizás no llegue, y MSG_PEEK espía el opcode sin consumirlo, así un mensaje
+// que NO sea FIN_DE_QUANTUM queda intacto en el socket.
 static int hay_interrupcion(int socket_planificador) {
     if (interrupcion_pendiente) {
         interrupcion_pendiente = 0;
@@ -257,7 +270,10 @@ void ejecutar_ciclo_de_instruccion(int socket_planificador, int socket_placa) {
             }
         }
 
+        // El payload de pares tiene que ir inmediatamente después del contexto:
+        // el Planificador lo lee en ese orden y, si no, el stream se desfasa.
         enviar_contexto_por_red(socket_planificador, contexto);
+        syscalls_enviar_payload(socket_planificador);   // pares [dir_fisica;tamaño] si la syscall usa memoria
         free(contexto);
     }
 }
@@ -271,15 +287,20 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    char nombre_log[64];
-    snprintf(nombre_log, sizeof(nombre_log), "core_%s.log", argv[2]);
-    logger_core = log_create(nombre_log, "CORE", 1, LOG_LEVEL_INFO);
-
     config_core = config_create(argv[1]);
     if (config_core == NULL) {
-        log_error(logger_core, "No se pudo abrir el archivo de configuración: %s", argv[1]);
+        fprintf(stderr, "No se pudo abrir el archivo de configuración: %s\n", argv[1]);
         return EXIT_FAILURE;
     }
+
+    t_log_level nivel_log = LOG_LEVEL_INFO;
+    if (config_has_property(config_core, "LOG_LEVEL"))
+        nivel_log = log_level_from_string(config_get_string_value(config_core, "LOG_LEVEL"));
+
+    // Un log por Core, identificado con el ID recibido por parámetro
+    char nombre_log[64];
+    snprintf(nombre_log, sizeof(nombre_log), "core_%s.log", argv[2]);
+    logger_core = log_create(nombre_log, "CORE", 1, nivel_log);
 
     char* ip_planificador = config_get_string_value(config_core, "IP_PLANIFICADOR");
     char* puerto_planificador = config_get_string_value(config_core, "PUERTO_PLANIFICADOR");
