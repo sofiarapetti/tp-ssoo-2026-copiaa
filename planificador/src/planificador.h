@@ -32,6 +32,7 @@ extern pthread_mutex_t mutex_colas;
 extern pthread_mutex_t mutex_placa;
 extern sem_t sem_hay_ready;
 extern sem_t sem_hay_cupo_multiprog;
+extern sem_t sem_hay_new;
 
 extern t_log* logger_planificador;
 extern t_config* config_planificador;

@@ -21,8 +21,6 @@ int main(int argc, char* argv[]) {
         printf("Uso: ./bin/planificador [Archivo Config] [Path Job Inicial]\n");
         return EXIT_FAILURE;
     }
-
-    logger_planificador = log_create("planificador.log", "PLANIFICADOR", 1, LOG_LEVEL_INFO);
     config_planificador = config_create(argv[1]);
     if (config_planificador == NULL) {
         log_error(logger_planificador, "No se pudo abrir el archivo de configuración: %s", argv[1]);

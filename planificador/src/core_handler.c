@@ -9,6 +9,7 @@
 typedef struct {
     int socket;
     int job_liberado;
+    uint32_t jid;
     pthread_mutex_t mutex_flag;   // protege el flag Y las escrituras al socket
 } contexto_hilo_core_t;
 
@@ -30,8 +31,11 @@ static void* temporizador_quantum(void* arg) {
 
     pthread_mutex_lock(&ctx->mutex_flag);
     if (!ctx->job_liberado) {
+        char paquete[sizeof(codigo_operacion_e) + sizeof(uint32_t)];
         codigo_operacion_e interrupcion = FIN_DE_QUANTUM;
-        enviar_paquete_seguro(ctx->socket, &interrupcion, sizeof(codigo_operacion_e));
+        memcpy(paquete, &interrupcion, sizeof(codigo_operacion_e));
+        memcpy(paquete + sizeof(codigo_operacion_e), &ctx->jid, sizeof(uint32_t));
+        enviar_paquete_seguro(ctx->socket, paquete, sizeof(paquete));
     }
     pthread_mutex_unlock(&ctx->mutex_flag);
     return NULL;
@@ -256,8 +260,13 @@ static void atender_syscall_bloqueante(t_job* job){
 
 static void* hilo_atender_page_fault(void* arg) {
     peticion_pf_t* pf = (peticion_pf_t*) arg;
-    placa_cargar_pagina(pf->job->jid, pf->nro_pagina);
-    planificador_desbloquear_job(pf->job);
+    uint32_t respuesta = placa_cargar_pagina(pf->job->jid, pf->nro_pagina);
+    if(respuesta == RESPUESTA_ERROR_PLACA){
+        log_error(logger_planificador, "## (%u) - Error al cargar página %u en Placa", pf->job->jid, pf->nro_pagina);
+    }
+    else{
+        planificador_desbloquear_job(pf->job);
+    }
     free(pf);
     return NULL;
 }
@@ -311,6 +320,7 @@ void* atender_core(void* socket_core_ptr) {
         contexto_hilo_core_t ctx_quantum;
         ctx_quantum.socket = socket_core;
         ctx_quantum.job_liberado = 0;
+        ctx_quantum.jid = job->jid;
         pthread_mutex_init(&ctx_quantum.mutex_flag, NULL);
 
         pthread_t hilo_quantum;

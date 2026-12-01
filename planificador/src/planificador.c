@@ -24,6 +24,7 @@ pthread_mutex_t mutex_placa;
 pthread_mutex_t mutex_storage;
 sem_t sem_hay_ready;
 sem_t sem_hay_cupo_multiprog;
+sem_t sem_hay_new;
 
 static algoritmo_e parsear_algoritmo(char* str) {
     if (strcmp(str, "FIFO") == 0) return ALGO_FIFO;
@@ -43,6 +44,7 @@ void planificador_inicializar(t_config* config) {
     pthread_mutex_init(&mutex_placa, NULL);
     pthread_mutex_init(&mutex_storage, NULL);
     sem_init(&sem_hay_ready, 0, 0);
+    sem_init(&sem_hay_new, 0, 0);
 
     g_algoritmo = parsear_algoritmo(config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
     g_rr_quantum = config_get_int_value(config, "RR_QUANTUM");
@@ -77,6 +79,7 @@ uint32_t planificador_agregar_job_new(char* path_pseudocodigo) {
     pthread_mutex_unlock(&mutex_colas);
 
     log_info(logger_planificador, "## (%u) Se crea el Job - Estado: NEW", jid);
+    sem_post(&sem_hay_new);
     return jid;
 }
 
@@ -260,14 +263,10 @@ uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina) {
 
 void* hilo_largo_plazo(void* arg) {
     while (1) {
+        sem_wait(&sem_hay_new);
         sem_wait(&sem_hay_cupo_multiprog); 
 
         pthread_mutex_lock(&mutex_colas);
-        while (list_size(cola_new) == 0) {
-            pthread_mutex_unlock(&mutex_colas);
-            usleep(50000); 
-            pthread_mutex_lock(&mutex_colas);
-        }
         t_job* job = list_remove(cola_new, 0);
         pthread_mutex_unlock(&mutex_colas);
         placa_crear_job(job);
@@ -283,7 +282,7 @@ void* hilo_largo_plazo(void* arg) {
 
 // ---------- CORTO PLAZO ----------
 
-void calcular_prioridad_debug(t_job* job){
+static void calcular_prioridad_debug(t_job* job){
     double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
     double estimacion = job->estimacion_proxima_rafaga;
     if(estimacion > 0.0)
@@ -350,11 +349,12 @@ void planificador_finalizar_job(t_job* job, const char* motivo) {
 
     placa_finalizar_job(job->jid);
 
-    //falta Tamaño máximo de memoria dinámica ocupada en un momento dado
+    double tiempo_total_desde_inicio = obtener_tiempo_actual() - job->ingreso_a_new;
+
     log_info(logger_planificador,
         "## (%u) finalizó su ejecución con motivo de %s. Estadísticas: "
-        "Tiempo total de ejecución=%f, Tiempo acumulado de espera=%f, Tiempo acumulado para ingresa=%f, syscalls=%u, page_faults=%u, ready_a_exec=%u, ",
-        job->jid, motivo, job->tiempo_total_de_ejecucion, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
+        "Tiempo total de ejecución=%.2f, Tiempo acumulado de espera=%.2f, Tiempo acumulado para ingresar=%.2f, Memoria dinámica máxima=%u, syscalls=%u, page_faults=%u, ready_a_exec=%u ",
+        job->jid, motivo, tiempo_total_desde_inicio, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->memoria_dinamica_maxima,job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
 
     pthread_mutex_lock(&mutex_colas);
     list_remove_element(jobs_todos, job);
