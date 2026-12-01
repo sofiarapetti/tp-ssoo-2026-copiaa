@@ -224,7 +224,7 @@ int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* conten
         if(fd_conexion_placa < 0) return -1;
 
         codigo_operacion_e operacion = ESCRIBIR_EN_MEMORIA;
-        u_int32_t ack = 0;
+        uint32_t ack = 0;
 
         pthread_mutex_lock(&mutex_placa);
         enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));

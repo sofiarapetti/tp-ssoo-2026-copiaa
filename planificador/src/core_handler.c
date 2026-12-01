@@ -263,6 +263,7 @@ static void* hilo_atender_page_fault(void* arg) {
     uint32_t respuesta = placa_cargar_pagina(pf->job->jid, pf->nro_pagina);
     if(respuesta == RESPUESTA_ERROR_PLACA){
         log_error(logger_planificador, "## (%u) - Error al cargar página %u en Placa", pf->job->jid, pf->nro_pagina);
+        planificador_finalizar_job(pf->job, "ERROR_PAGE_FAULT");
     }
     else{
         planificador_desbloquear_job(pf->job);

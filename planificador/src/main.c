@@ -23,7 +23,7 @@ int main(int argc, char* argv[]) {
     }
     config_planificador = config_create(argv[1]);
     if (config_planificador == NULL) {
-        log_error(logger_planificador, "No se pudo abrir el archivo de configuración: %s", argv[1]);
+        fprintf(stderr, "No se pudo abrir el archivo de configuración: %s\n", argv[1]);
         return EXIT_FAILURE;
     }
 
