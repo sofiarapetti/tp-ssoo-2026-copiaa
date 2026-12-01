@@ -38,5 +38,6 @@ t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
 
 void job_destruir(t_job* job) {
     free(job->path_pseudocodigo);
+    list_destroy_and_destroy_elements(job->asignaciones_memoria, free);
     free(job);
 }

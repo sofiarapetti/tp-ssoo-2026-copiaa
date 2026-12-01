@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <utils/utils.h>
+#include <commons/collections/list.h>
 
 typedef enum {
     ESTADO_NEW,
@@ -12,6 +13,10 @@ typedef enum {
     ESTADO_EXIT
 } estado_job_e;
 
+typedef struct{
+    uint32_t dir_logica;
+    uint32_t tamanio;
+} t_asignacion_memoria;
 typedef struct {
     uint32_t jid;
     estado_job_e estado;
@@ -36,6 +41,7 @@ typedef struct {
     uint32_t cant_ready_a_exec;
     uint32_t memoria_dinamica_actual;
     uint32_t memoria_dinamica_maxima;
+    t_list* asignaciones_memoria;
 
     double tiempo_total_de_ejecucion;
     double tiempo_total_en_ready;
