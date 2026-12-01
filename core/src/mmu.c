@@ -41,12 +41,6 @@ static uint32_t pedir_marco(uint32_t jid, uint32_t nro_pagina) {
     return marco;
 }
 
-// ---------------------------------------------------------------
-// MMU: dir_logica = [nro_pagina | desplazamiento]
-//   nro_pagina     = floor(dir_logica / tam_pagina)
-//   desplazamiento = dir_logica % tam_pagina
-// Un rango que cruza páginas se parte en un segmento por página.
-// ---------------------------------------------------------------
 t_traduccion* mmu_traducir(uint32_t jid, uint32_t dir_logica, uint32_t tamanio) {
     t_traduccion* tr = malloc(sizeof(t_traduccion));
     tr->segmentos = list_create();
@@ -56,6 +50,8 @@ t_traduccion* mmu_traducir(uint32_t jid, uint32_t dir_logica, uint32_t tamanio) 
     uint32_t restante = tamanio;
     uint32_t actual = dir_logica;
 
+    // Cada vuelta resuelve UNA página: si el rango cruza páginas, queda un segmento
+    // por página (los marcos no son contiguos entre sí en la memoria física).
     while (restante > 0) {
         uint32_t nro_pagina = actual / g_tam_pagina;
         uint32_t desplazamiento = actual % g_tam_pagina;
@@ -136,12 +132,8 @@ int mmu_escribir(uint32_t jid, t_traduccion* tr, void* buffer) {
     return 0;
 }
 
-// ---------------------------------------------------------------
-// Deslockeo. Se espera ACK para que, cuando el Planificador le
-// pida después a la Placa cargar una página, el deslockeo ya esté hecho.
-// ---------------------------------------------------------------
 int mmu_liberar_paginas(uint32_t jid) {
-    codigo_operacion_e cop = LIBERAR_PAGINAS;
+    codigo_operacion_e cop = UNLOCK_PAGES;   
     uint32_t ack = 0;
 
     if (enviar_paquete_seguro(g_socket_placa, &cop, sizeof(cop)) <= 0 ||
