@@ -53,7 +53,7 @@ t_job* planificador_obtener_siguiente_job(void);
 void planificador_finalizar_job(t_job* job, const char* motivo);
 
 uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio);
-uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica);
+uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica, uint32_t tamanio_liberar);
 uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina);
 void placa_deslockear_paginas(uint32_t jid);
 void placa_finalizar_job(uint32_t jid);

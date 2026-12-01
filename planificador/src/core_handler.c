@@ -94,16 +94,19 @@ static bool atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
             }
 
         } else if (strcmp(nombre, "FREE") == 0 && resto && *resto) {
-            uint32_t dir_logica = (uint32_t) strtoul(resto, NULL, 10);
-            uint32_t liberado = placa_liberar_espacio(job->jid, dir_logica);
-            if (liberado != RESPUESTA_ERROR_PLACA) {
-                if (job->memoria_dinamica_actual >= liberado) {
-                    job->memoria_dinamica_actual -= liberado;
+            uint32_t dir_logica = 0;
+            uint32_t tamanio_liberar = 0;
+            sscanf(resto, "%u %u", &dir_logica, &tamanio_liberar);
+
+            uint32_t resultado = placa_liberar_espacio(job->jid, dir_logica, tamanio_liberar);
+            if (resultado != RESPUESTA_ERROR_PLACA) {
+                if (job->memoria_dinamica_actual >= tamanio_liberar) {
+                    job->memoria_dinamica_actual -= tamanio_liberar;
                 } else {
                     job->memoria_dinamica_actual = 0;
                 }
             }
-            respuesta = liberado;
+            respuesta = resultado;
         }
     }
 

@@ -136,7 +136,7 @@ static void placa_crear_job(t_job* job) {
 uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio){
     if(fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
 
-    codigo_operacion_e operacion = ASIGNAR_ESPACIO;
+    codigo_operacion_e operacion = SYSCALL_BLOQUEANTE;
     uint32_t direccion_logica = RESPUESTA_ERROR_PLACA;
 
     pthread_mutex_lock(&mutex_placa);
@@ -150,27 +150,28 @@ uint32_t placa_asignar_espacio(uint32_t jid, uint32_t tamanio){
     return direccion_logica;
 }
 
-uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica){
-    if(fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
+uint32_t placa_liberar_espacio(uint32_t jid, uint32_t direccion_logica, uint32_t tamanio_liberar){
+    if(fd_conexion_placa < 0) return -1;
 
     codigo_operacion_e operacion = LIBERAR_ESPACIO;
-    uint32_t tamanio_liberado = RESPUESTA_ERROR_PLACA;
+    uint32_t confirmacion = -1;
 
     pthread_mutex_lock(&mutex_placa);
     enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
     enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_placa, &direccion_logica, sizeof(uint32_t));
-    if(recibir_paquete_seguro(fd_conexion_placa, &tamanio_liberado, sizeof(uint32_t)) <= 0)
-        tamanio_liberado = RESPUESTA_ERROR_PLACA;
+    enviar_paquete_seguro(fd_conexion_placa, &tamanio_liberar, sizeof(uint32_t));
+    if(recibir_paquete_seguro(fd_conexion_placa, &confirmacion, sizeof(uint32_t)) <= 0)
+        confirmacion = -1;
     pthread_mutex_unlock(&mutex_placa);
 
-    return tamanio_liberado;
+    return (confirmacion == 0) ? 1 : -1;
 }
 
 void placa_deslockear_paginas(uint32_t jid){
     if(fd_conexion_placa < 0) return;
 
-    codigo_operacion_e operacion = DESLOCKEAR_PAGINAS;
+    codigo_operacion_e operacion = UNLOCK_PAGES;
     uint32_t ack = 0;
 
     pthread_mutex_lock(&mutex_placa);
@@ -185,7 +186,7 @@ void placa_deslockear_paginas(uint32_t jid){
 void placa_finalizar_job(uint32_t jid){
     if(fd_conexion_placa < 0) return;
 
-    codigo_operacion_e operacion = FINALIZAR_JOB;
+    codigo_operacion_e operacion = LIBERAR_PAGINAS;
     uint32_t ack = 0;
 
     pthread_mutex_lock(&mutex_placa);
@@ -246,19 +247,19 @@ int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* conten
 uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina) {
     if (fd_conexion_placa < 0) return RESPUESTA_ERROR_PLACA;
 
-    codigo_operacion_e operacion = CARGAR_PAGINA;
-    uint32_t ack = RESPUESTA_ERROR_PLACA;
+    codigo_operacion_e operacion = ERROR_PAGE_FAULT;
+    uint32_t marco = RESPUESTA_ERROR_PLACA;
 
     pthread_mutex_lock(&mutex_placa);
     enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
     enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_placa, &nro_pagina, sizeof(uint32_t));
-    if (recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t)) <= 0) {
-        ack = RESPUESTA_ERROR_PLACA;
-    }
+    if (recibir_paquete_seguro(fd_conexion_placa, &marco, sizeof(uint32_t)) <= 0) 
+        marco = RESPUESTA_ERROR_PLACA;
+
     pthread_mutex_unlock(&mutex_placa);
 
-    return ack;
+    return marco;
 }
 
 void* hilo_largo_plazo(void* arg) {
