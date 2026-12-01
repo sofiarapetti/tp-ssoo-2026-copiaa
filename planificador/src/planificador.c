@@ -368,48 +368,61 @@ int storage_guardar_checkpoint(char* nombre, void* datos, uint32_t tamanio) {
     if (fd_conexion_storage < 0 || nombre == NULL) return -1;
 
     codigo_operacion_e op = GUARDAR_CHECKPOINT;
-    uint32_t tam_nombre = strlen(nombre) + 1;
-    uint32_t respuesta = 0;
+    char nombre_fijo[23];
+    memset(nombre_fijo, 0, sizeof(nombre_fijo));
+    strncpy(nombre_fijo, nombre, sizeof(nombre_fijo) - 1);
+    uint32_t respuesta = 1;
 
     pthread_mutex_lock(&mutex_storage);
     enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
-    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
-    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+    enviar_paquete_seguro(fd_conexion_storage, nombre_fijo, sizeof(nombre_fijo));
     enviar_paquete_seguro(fd_conexion_storage, &tamanio, sizeof(uint32_t));
     enviar_paquete_seguro(fd_conexion_storage, datos, tamanio);
 
     if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0) {
-        respuesta = 0;
+        respuesta = 1;
     }
     pthread_mutex_unlock(&mutex_storage);
 
-    return (respuesta == 1) ? 1 : -1;
+    return (respuesta == 0) ? 1 : -1;
 }
 
 void* storage_cargar_checkpoint(char* nombre, uint32_t tamanio_esperado) {
     if (fd_conexion_storage < 0 || nombre == NULL) return NULL;
 
     codigo_operacion_e op = CARGAR_CHECKPOINT;
-    uint32_t tam_nombre = strlen(nombre) + 1;
-    uint32_t respuesta = 0;
+    char nombre_fijo[23];
+    memset(nombre_fijo, 0, sizeof(nombre_fijo));
+    strncpy(nombre_fijo, nombre, sizeof(nombre_fijo) - 1);
+    uint32_t respuesta = 1;
 
     pthread_mutex_lock(&mutex_storage);
     enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
-    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
-    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+    enviar_paquete_seguro(fd_conexion_storage, nombre_fijo, sizeof(nombre_fijo));
 
-    if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0 || respuesta != 1) {
+    if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0 || respuesta != 0) {
         pthread_mutex_unlock(&mutex_storage);
         return NULL;
     }
 
-    void* buffer = malloc(tamanio_esperado);
-    if (recibir_paquete_seguro(fd_conexion_storage, buffer, tamanio_esperado) <= 0) {
+    uint32_t tamanio_real = 0;
+    if (recibir_paquete_seguro(fd_conexion_storage, &tamanio_real, sizeof(uint32_t)) <= 0) {
+        pthread_mutex_unlock(&mutex_storage);
+        return NULL;
+    }
+
+    void* buffer = malloc(tamanio_real);
+    if (recibir_paquete_seguro(fd_conexion_storage, buffer, tamanio_real) <= 0) {
         free(buffer);
         pthread_mutex_unlock(&mutex_storage);
         return NULL;
     }
     pthread_mutex_unlock(&mutex_storage);
+
+    if(tamanio_real < tamanio_esperado){
+        free(buffer);
+        return NULL;
+    }
 
     return buffer;
 }
@@ -418,13 +431,14 @@ int storage_eliminar_checkpoint(char* nombre) {
     if (fd_conexion_storage < 0 || nombre == NULL) return -1;
 
     codigo_operacion_e op = ELIMINAR_CHECKPOINT;
-    uint32_t tam_nombre = strlen(nombre) + 1;
-    uint32_t respuesta = 0;
+    char nombre_fijo[23];
+    memset(nombre_fijo, 0, sizeof(nombre_fijo));
+    strncpy(nombre_fijo, nombre, sizeof(nombre_fijo) - 1);
+    uint32_t respuesta = 1;
 
     pthread_mutex_lock(&mutex_storage);
     enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
-    enviar_paquete_seguro(fd_conexion_storage, &tam_nombre, sizeof(uint32_t));
-    enviar_paquete_seguro(fd_conexion_storage, nombre, tam_nombre);
+    enviar_paquete_seguro(fd_conexion_storage, nombre_fijo, sizeof(nombre_fijo));
 
     recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t));
     pthread_mutex_unlock(&mutex_storage);
