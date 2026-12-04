@@ -25,6 +25,7 @@ t_job* job_crear(uint32_t jid, char* path_pseudocodigo) {
     job->cant_ready_a_exec = 0;
     job->estimacion_proxima_rafaga = g_estimacion_inicial;
     job->prioridad = 1;
+    job->asignaciones_memoria = list_create();
     job->tiempo_total_de_ejecucion = 0;
     job->tiempo_total_en_ready = 0;
     job->memoria_dinamica_actual = 0;
