@@ -41,7 +41,7 @@ static void* temporizador_quantum(void* arg) {
 static t_list* recibir_pares_memoria(int socket_core) {
     t_list* lista = list_create();
     uint32_t cantidad = 0;
-    if (recibir_paquete_seguro(socket_core, &cantidad, sizeof(uint32_t) <= 0)) return lista;
+    if (recibir_paquete_seguro(socket_core, &cantidad, sizeof(uint32_t)) <= 0) return lista;
     
     for (uint32_t i = 0; i < cantidad; i++) {
         uint32_t par_raw[2] = {0, 0};

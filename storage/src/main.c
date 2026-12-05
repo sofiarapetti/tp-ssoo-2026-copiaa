@@ -134,10 +134,12 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
 
             uint32_t resultado;
 
+
             if(encontrada == NULL){
                 resultado = 1; //no existe
 
                 enviar_paquete_seguro(socket_cliente, &resultado, sizeof(uint32_t));
+
             }else{
                 uint32_t tamanio_total = encontrada -> tamanio;
                 uint8_t* contenido = malloc(tamanio_total);

@@ -401,7 +401,9 @@ void* storage_cargar_checkpoint(char* nombre, uint32_t tamanio_esperado) {
     enviar_paquete_seguro(fd_conexion_storage, &op, sizeof(codigo_operacion_e));
     enviar_paquete_seguro(fd_conexion_storage, nombre_fijo, sizeof(nombre_fijo));
 
-    if (recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t)) <= 0 || respuesta != 0) {
+    int bytes_recibidos = recibir_paquete_seguro(fd_conexion_storage, &respuesta, sizeof(uint32_t));
+
+    if (bytes_recibidos <= 0 || respuesta != 0) {
         pthread_mutex_unlock(&mutex_storage);
         return NULL;
     }
