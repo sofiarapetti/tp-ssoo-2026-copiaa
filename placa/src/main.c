@@ -754,6 +754,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
 // ============================================================================
 int main(int argc, char* argv[]) {
     signal(SIGINT, liberar_recursos);
+    signal(SIGPIPE, SIG_IGN);
 
     if (argc < 2) {
         printf("Uso: ./bin/placa [Archivo Config]\n");
