@@ -158,20 +158,16 @@ static void* hilo_atender_checkpoint(void* arg) {
             free(fragmento);
         }
 
-        // 2. Mandamos a persistir al Storage (solo si se pudo leer todo)
-        bool guardado_ok = lectura_ok &&
-            storage_guardar_checkpoint(pet->nombre_cp, buffer, total) > 0;
-        free(buffer);
-
-        // 3. Con la operación terminada, deslockeamos (haya salido bien o mal)
+        // 2. Deslockeamos las páginas apenas terminamos de operar sobre la memoria
         placa_deslockear_paginas(job->jid);
 
-        // 4. Recién ahora el Job cambia de estado
-        if (guardado_ok) {
+        // 3. Mandamos a persistir al Storage
+        if (lectura_ok && storage_guardar_checkpoint(pet->nombre_cp, buffer, total) > 0) {
             planificador_desbloquear_job(job);
         } else {
             planificador_finalizar_job(job, "ERROR_SAVE_CHECKPOINT");
         }
+        free(buffer);
 
     } else if (strcmp(pet->nombre_syscall, "LOAD_CHECKPOINT") == 0) {
         uint32_t total = calcular_tamanio_pares(pet->pares);
