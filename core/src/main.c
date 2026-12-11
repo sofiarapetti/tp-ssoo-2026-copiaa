@@ -307,8 +307,9 @@ int main(int argc, char* argv[]) {
     char* ip_placa = config_get_string_value(config_core, "IP_PLACA");
     char* puerto_placa = config_get_string_value(config_core, "PUERTO_PLACA");
 
-    char presentacion[] = "Core";
-    uint32_t tam_presentacion = sizeof(presentacion);
+    char presentacion[64];
+    snprintf(presentacion, sizeof(presentacion), "Core %s", argv[2]);
+    uint32_t tam_presentacion = strlen(presentacion) + 1;
 
     // Conexión al Planificador
     int socket_planificador = conectar_a_servidor(ip_planificador, puerto_planificador);
