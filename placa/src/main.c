@@ -131,7 +131,6 @@ entrada_pagina_t* buscar_pagina(job_t* job_objetivo, uint32_t numero_pagina_busc
 
 // Devuelve la página que ocupa un marco (NULL si está libre). Requiere mutex_jobs.
 static entrada_pagina_t* pagina_de_marco(uint32_t indice_marco) {
-    if (indice_marco >= cantidad_marcos) return NULL;
     if (tabla_marcos[indice_marco].jid_duenio == -1) return NULL;
     job_t* job_evaluado = obtener_job((uint32_t) tabla_marcos[indice_marco].jid_duenio);
     return buscar_pagina(job_evaluado, (uint32_t) tabla_marcos[indice_marco].nro_pagina);
@@ -182,6 +181,7 @@ int32_t seleccionar_victima() {
     }
 
     // Algoritmo CLOCK Modificado (CLOCK-M)
+    // Se limita a 2 vueltas completas (evita loop infinito si todo está lockeado)
     for (int vuelta = 0; vuelta < 2; vuelta++) {
         // Pasada 1: Buscar (U=0, M=0) ignorando páginas lockeadas
         for (uint32_t contador_recorrido = 0; contador_recorrido < cantidad_marcos; contador_recorrido++) {
@@ -257,16 +257,16 @@ int32_t cargar_pagina_a_memoria(uint32_t jid_solicitante, uint32_t numero_pagina
         log_info(logger_placa, "## Reemplazo - Marco: %d - JID Víctima: %u - Página Víctima: %u",
                  marco_asignado, jid_victima, pagina_victima_nro);
 
-        if (pagina_victima) {
-            if (pagina_victima->modificado) {
-                escribir_en_offload(pagina_victima->bloque_offload,
-                                    (char*) memoria_usuario + ((size_t) marco_asignado * tamanio_pagina));
-                log_info(logger_placa, "## JID: %u - Bajada al Offload - Página: %u", jid_victima, pagina_victima_nro);
-                pagina_victima->modificado = false;
-            }
-            pagina_victima->presencia = false;
-            pagina_victima->nro_marco = -1;
+        // Si la página fue modificada, realizar el Writeback hacia el Offload
+        if (pagina_victima->modificado) {
+            escribir_en_offload(pagina_victima->bloque_offload,
+                                (char*) memoria_usuario + ((size_t) marco_asignado * tamanio_pagina));
+            log_info(logger_placa, "## JID: %u - Bajada al Offload - Página: %u", jid_victima, pagina_victima_nro);
+            pagina_victima->modificado = false;
         }
+
+        pagina_victima->presencia = false;
+        pagina_victima->nro_marco = -1;
     }
 
     // 3. Traer la página desde el Offload hacia el marco seleccionado en la RAM
@@ -375,7 +375,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
         return NULL;
     }
     char* nombre_modulo = malloc(tamanio_nombre + 1);
-    if (!nombre_modulo || recibir_paquete_seguro(socket_cliente, nombre_modulo, tamanio_nombre) <= 0) {
+    if (recibir_paquete_seguro(socket_cliente, nombre_modulo, tamanio_nombre) <= 0) {
         free(nombre_modulo);
         close(socket_cliente);
         return NULL;
@@ -384,9 +384,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
     log_info(logger_placa, "## Módulo: %s", nombre_modulo);
     free(nombre_modulo);
 
-    uint32_t tam_total_memoria = cantidad_marcos * tamanio_pagina;
     codigo_operacion_e codigo_op;
-
     while (recibir_paquete_seguro(socket_cliente, &codigo_op, sizeof(codigo_operacion_e)) > 0) {
         switch (codigo_op) {
 
@@ -394,18 +392,11 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             case ENVIAR_NUEVO_JOB: {
                 uint32_t jid = 0;
                 uint32_t tamanio_path = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &tamanio_path, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &tamanio_path, sizeof(uint32_t));
                 
                 char* path_script = malloc(tamanio_path + 1);
-                if (!path_script || recibir_paquete_seguro(socket_cliente, path_script, tamanio_path) <= 0) {
-                    free(path_script);
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, path_script, tamanio_path);
                 path_script[tamanio_path] = '\0';
 
                 job_t* nuevo_job = malloc(sizeof(job_t));
@@ -430,11 +421,8 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             case PEDIR_INSTRUCCION_A_PLACA: {
                 uint32_t jid = 0;
                 uint32_t program_counter = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &program_counter, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &program_counter, sizeof(uint32_t));
 
                 usleep(retardo_memoria * 1000);
 
@@ -447,6 +435,8 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
                 char* instruccion_obtenida = NULL;
 
                 if (path_script_copia) {
+                    // Path absoluto (Job inicial): se usa tal cual.
+                    // Path relativo (INIT_JOB): se busca en PATH_INSTRUCCIONES.
                     char path_completo[512];
                     if (path_script_copia[0] == '/') {
                         snprintf(path_completo, sizeof(path_completo), "%s", path_script_copia);
@@ -463,7 +453,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
 
                         while ((bytes_leidos = getline(&linea_buffer, &longitud_linea, archivo_script)) != -1) {
                             linea_buffer[strcspn(linea_buffer, "\r\n")] = 0;
-                            if (linea_buffer[0] == '\0') continue;
+                            if (linea_buffer[0] == '\0') continue; // ignora líneas vacías
                             if (linea_actual == program_counter) {
                                 instruccion_obtenida = strdup(linea_buffer);
                                 break;
@@ -496,20 +486,17 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             case PEDIR_MARCO_A_PLACA: {
                 uint32_t jid = 0;
                 uint32_t numero_pagina = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &numero_pagina, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &numero_pagina, sizeof(uint32_t));
 
                 usleep(retardo_memoria * 1000);
 
-                int32_t marco_respuesta = -1;
+                int32_t marco_respuesta = -1; // -1 indica Page Fault a la MMU del Core
                 pthread_mutex_lock(&mutex_jobs);
                 pthread_mutex_lock(&mutex_memoria);
                 entrada_pagina_t* pagina_buscada = buscar_pagina(obtener_job(jid), numero_pagina);
                 if (pagina_buscada && pagina_buscada->presencia) {
-                    pagina_buscada->lockeada = true;
+                    pagina_buscada->lockeada = true; // Se protege contra reemplazo durante la ráfaga
                     pagina_buscada->uso = true;
                     clock_gettime(CLOCK_MONOTONIC, &pagina_buscada->ultimo_acceso);
                     marco_respuesta = pagina_buscada->nro_marco;
@@ -525,11 +512,8 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             case ERROR_PAGE_FAULT: {
                 uint32_t jid = 0;
                 uint32_t numero_pagina = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &numero_pagina, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &numero_pagina, sizeof(uint32_t));
 
                 int32_t marco_cargado = cargar_pagina_a_memoria(jid, numero_pagina);
                 enviar_paquete_seguro(socket_cliente, &marco_cargado, sizeof(int32_t));
@@ -540,11 +524,8 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             case SYSCALL_BLOQUEANTE: {
                 uint32_t jid = 0;
                 uint32_t tamanio_solicitado = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &tamanio_solicitado, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &tamanio_solicitado, sizeof(uint32_t));
 
                 uint32_t direccion_logica_retorno = (uint32_t)-1;
 
@@ -582,6 +563,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
                         log_info(logger_placa, "## JID: %u - Asignación - Dirección Lógica: %u - Tamaño: %u",
                                  jid, base_asignacion, tamanio_solicitado);
                     } else {
+                        // Se devuelven los bloques de offload ya reservados
                         for (int indice_cancelacion = 0; indice_cancelacion < list_size(nuevas_paginas); indice_cancelacion++) {
                             entrada_pagina_t* pagina_cancelada = list_get(nuevas_paginas, indice_cancelacion);
                             liberar_bloque_offload(pagina_cancelada->bloque_offload);
@@ -600,18 +582,9 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
                 uint32_t jid = 0;
                 uint32_t direccion_fisica = 0;
                 uint32_t tamanio_lectura = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &direccion_fisica, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &tamanio_lectura, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
-
-                if (direccion_fisica > tam_total_memoria || tamanio_lectura > tam_total_memoria - direccion_fisica) {
-                    log_error(logger_placa, "## JID: %u - Lectura fuera de rango: Dir. Física %u, Tamaño %u",
-                              jid, direccion_fisica, tamanio_lectura);
-                    break;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &direccion_fisica, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &tamanio_lectura, sizeof(uint32_t));
 
                 usleep(retardo_memoria * 1000);
 
@@ -631,28 +604,12 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
                 uint32_t jid = 0;
                 uint32_t direccion_fisica = 0;
                 uint32_t tamanio_escritura = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &direccion_fisica, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &tamanio_escritura, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &direccion_fisica, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &tamanio_escritura, sizeof(uint32_t));
 
                 void* buffer_escritura = malloc(tamanio_escritura);
-                if (!buffer_escritura || recibir_paquete_seguro(socket_cliente, buffer_escritura, tamanio_escritura) <= 0) {
-                    free(buffer_escritura);
-                    close(socket_cliente);
-                    return NULL;
-                }
-
-                if (direccion_fisica > tam_total_memoria || tamanio_escritura > tam_total_memoria - direccion_fisica) {
-                    log_error(logger_placa, "## JID: %u - Escritura fuera de rango: Dir. Física %u, Tamaño %u",
-                              jid, direccion_fisica, tamanio_escritura);
-                    free(buffer_escritura);
-                    int32_t error_op = -1;
-                    enviar_paquete_seguro(socket_cliente, &error_op, sizeof(int32_t));
-                    break;
-                }
+                recibir_paquete_seguro(socket_cliente, buffer_escritura, tamanio_escritura);
 
                 usleep(retardo_memoria * 1000);
 
@@ -682,10 +639,7 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             // 8. DESLOCKEO DE PÁGINAS
             case UNLOCK_PAGES: {
                 uint32_t jid = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
 
                 pthread_mutex_lock(&mutex_jobs);
                 job_t* job_encontrado = obtener_job(jid);
@@ -707,12 +661,9 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
                 uint32_t jid = 0;
                 uint32_t direccion_logica = 0;
                 uint32_t tamanio_liberar = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &direccion_logica, sizeof(uint32_t)) <= 0 ||
-                    recibir_paquete_seguro(socket_cliente, &tamanio_liberar, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &direccion_logica, sizeof(uint32_t));
+                recibir_paquete_seguro(socket_cliente, &tamanio_liberar, sizeof(uint32_t));
 
                 pthread_mutex_lock(&mutex_jobs);
                 pthread_mutex_lock(&mutex_memoria);
@@ -747,12 +698,10 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
             }
 
             // 10. FINALIZACIÓN DE JOB
+            // (FIN_DE_QUANTUM ya no destruye el job: el job sigue vivo al terminar un quantum)
             case LIBERAR_PAGINAS: {
                 uint32_t jid = 0;
-                if (recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t)) <= 0) {
-                    close(socket_cliente);
-                    return NULL;
-                }
+                recibir_paquete_seguro(socket_cliente, &jid, sizeof(uint32_t));
 
                 char clave_jid[16];
                 snprintf(clave_jid, sizeof(clave_jid), "%u", jid);
@@ -812,30 +761,19 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    logger_placa = log_create("placa.log", "PLACA", 1, LOG_LEVEL_INFO);
     config_placa = config_create(argv[1]);
-    if (!config_placa) {
-        fprintf(stderr, "No se pudo abrir el archivo de configuración: %s\n", argv[1]);
-        return EXIT_FAILURE;
-    }
+    if (!config_placa) return EXIT_FAILURE;
 
-    char* log_level_str = config_get_string_value(config_placa, "LOG_LEVEL");
-    logger_placa = log_create("placa.log", "PLACA", 1, log_level_str ? log_level_from_string(log_level_str) : LOG_LEVEL_INFO);
+    path_instrucciones = strdup(config_get_string_value(config_placa, "PATH_INSTRUCCIONES"));
 
-    char* path_inst_cfg = config_get_string_value(config_placa, "PATH_INSTRUCCIONES");
     char* puerto_escucha = config_get_string_value(config_placa, "PUERTO_ESCUCHA");
-    algoritmo_reemplazo = config_get_string_value(config_placa, "ALGORITMO_REEMPLAZO");
-    char* path_offload = config_get_string_value(config_placa, "PATH_OFFLOAD");
-
-    if (!path_inst_cfg || !puerto_escucha || !algoritmo_reemplazo || !path_offload) {
-        log_error(logger_placa, "Faltan claves obligatorias en placa.config");
-        return EXIT_FAILURE;
-    }
-
-    path_instrucciones = strdup(path_inst_cfg);
     uint32_t tamanio_memoria = config_get_int_value(config_placa, "TAM_MEMORIA");
     tamanio_pagina = config_get_int_value(config_placa, "TAM_PAGINA");
     retardo_memoria = config_get_int_value(config_placa, "RETARDO_MEMORIA");
     retardo_offload = config_get_int_value(config_placa, "RETARDO_OFFLOAD");
+    algoritmo_reemplazo = config_get_string_value(config_placa, "ALGORITMO_REEMPLAZO");
+    char* path_offload = config_get_string_value(config_placa, "PATH_OFFLOAD");
     uint32_t tamanio_offload = config_get_int_value(config_placa, "TAM_OFFLOAD");
 
     // 1. Inicialización de Memoria RAM de Usuario
