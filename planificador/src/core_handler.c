@@ -88,7 +88,7 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
             uint32_t tamanio = (uint32_t) strtoul(resto, NULL, 10);
             respuesta = placa_asignar_espacio(job->jid, tamanio);
 
-            if (respuesta == RESPUESTA_ERROR_PLACA) {
+            if (respuesta != RESPUESTA_ERROR_PLACA) {
                 t_asignacion_memoria* asig = malloc(sizeof(t_asignacion_memoria));
                 asig->dir_logica = respuesta;
                 asig->tamanio = tamanio;
