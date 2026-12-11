@@ -48,7 +48,7 @@ void planificador_bloquear_job(t_job* job);
 void planificador_desbloquear_job(t_job* job);
 
 void* hilo_largo_plazo(void* arg);
-t_job* planificador_obtener_siguiente_job(void);
+t_job* planificador_obtener_siguiente_job(int socket_core);
 
 void planificador_finalizar_job(t_job* job, const char* motivo);
 

@@ -314,8 +314,8 @@ void* atender_core(void* socket_core_ptr) {
 
     while (1) {
         
-        t_job* job = planificador_obtener_siguiente_job();
-        if (job == NULL) continue;
+        t_job* job = planificador_obtener_siguiente_job(socket_core);
+        if (job == NULL) break;
 
         job->socket_core_asignado = socket_core;
         planificador_cambiar_estado(job, ESTADO_EXEC);

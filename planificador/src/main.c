@@ -39,20 +39,22 @@ int main(int argc, char* argv[]) {
     char* puerto_storage = config_get_string_value(config_planificador, "PUERTO_STORAGE");
 
     fd_conexion_placa = conectar_a_servidor(ip_placa, puerto_placa);
-    if (fd_conexion_placa >= 0) {
-        char presentacion[] = "Planificador";
-        uint32_t tam_presentacion = sizeof(presentacion);
-        enviar_paquete_seguro(fd_conexion_placa, &tam_presentacion, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, presentacion, tam_presentacion);
+    if (fd_conexion_placa < 0) {
+        log_error(logger_planificador, "No se pudo conectar a la Placa (%s:%s)", ip_placa, puerto_placa);
+        return EXIT_FAILURE;
     }
+    char presentacion[] = "Planificador";
+    uint32_t tam_presentacion = sizeof(presentacion);
+    enviar_paquete_seguro(fd_conexion_placa, &tam_presentacion, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, presentacion, tam_presentacion);
 
-    fd_conexion_storage = conectar_a_servidor(ip_storage, puerto_storage);
-    if (fd_conexion_storage >= 0) {
-        char presentacion[] = "Planificador";
-        uint32_t tam_presentacion = sizeof(presentacion);
-        enviar_paquete_seguro(fd_conexion_storage, &tam_presentacion, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_storage, presentacion, tam_presentacion);
+        fd_conexion_storage = conectar_a_servidor(ip_storage, puerto_storage);
+    if (fd_conexion_storage < 0) {
+        log_error(logger_planificador, "No se pudo conectar al Storage (%s:%s)", ip_storage, puerto_storage);
+        return EXIT_FAILURE;
     }
+    enviar_paquete_seguro(fd_conexion_storage, &tam_presentacion, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_storage, presentacion, tam_presentacion);
 
     
     planificador_agregar_job_new(argv[2]);

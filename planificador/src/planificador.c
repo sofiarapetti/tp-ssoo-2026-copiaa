@@ -1,6 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/socket.h>
 #include "planificador.h"
 
 algoritmo_e g_algoritmo;
@@ -320,8 +322,21 @@ static t_job* extraer_proximo_job() {
 }
 
 
-t_job* planificador_obtener_siguiente_job() {
+static bool core_conectado(int socket_core) {
+    char byte;
+    // Espía el socket sin consumir datos y sin bloquearse
+    ssize_t n = recv(socket_core, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+    if (n == 0) return false;   // el Core cerró la conexión
+    if (n < 0) return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+    return true;
+}
+
+t_job* planificador_obtener_siguiente_job(int socket_core) {
     sem_wait(&sem_hay_ready);
+    if (!core_conectado(socket_core)) {
+        sem_post(&sem_hay_ready);   // el Job queda para otro Core
+        return NULL;
+    }
     return extraer_proximo_job();
 }
 
