@@ -68,7 +68,7 @@ static uint32_t extraer_tamanio_asignacion(t_job* job, uint32_t dir_logica) {
     return 0;
 }
 
-static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
+static bool atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, contexto_ejecucion_t* ctx) {
     char buffer[256];
     strncpy(buffer, ctx->parametros_de_la_syscall, sizeof(buffer) - 1);
     buffer[sizeof(buffer) - 1] = '\0';
@@ -88,16 +88,20 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
             uint32_t tamanio = (uint32_t) strtoul(resto, NULL, 10);
             respuesta = placa_asignar_espacio(job->jid, tamanio);
 
-            if (respuesta != RESPUESTA_ERROR_PLACA) {
-                t_asignacion_memoria* asig = malloc(sizeof(t_asignacion_memoria));
-                asig->dir_logica = respuesta;
-                asig->tamanio = tamanio;
-                list_add(job->asignaciones_memoria, asig);
+            if (respuesta == RESPUESTA_ERROR_PLACA) {
+                log_error(logger_planificador, "## (%u) - Error en ALLOC por falta de espacio", job->jid);
+                planificador_finalizar_job(job, "ERROR_ALLOC");
+                return false;
+            }
 
-                job->memoria_dinamica_actual += tamanio;
-                if (job->memoria_dinamica_actual > job->memoria_dinamica_maxima) {
-                    job->memoria_dinamica_maxima = job->memoria_dinamica_actual;
-                }
+            t_asignacion_memoria* asig = malloc(sizeof(t_asignacion_memoria));
+            asig->dir_logica = respuesta;
+            asig->tamanio = tamanio;
+            list_add(job->asignaciones_memoria, asig);
+
+            job->memoria_dinamica_actual += tamanio;
+            if (job->memoria_dinamica_actual > job->memoria_dinamica_maxima) {
+                job->memoria_dinamica_maxima = job->memoria_dinamica_actual;
             }
 
         } else if (strcmp(nombre, "FREE") == 0 && resto && *resto) {
@@ -124,6 +128,7 @@ static void atender_syscall_no_bloqueante(contexto_hilo_core_t* cx, t_job* job, 
     pthread_mutex_lock(&cx->mutex_flag);
     enviar_paquete_seguro(cx->socket, paquete, sizeof(paquete));
     pthread_mutex_unlock(&cx->mutex_flag);
+    return true;
 }
 
 static uint32_t calcular_tamanio_pares(t_list* pares) {
@@ -145,7 +150,6 @@ static void* hilo_atender_checkpoint(void* arg) {
         uint32_t offset = 0;
         bool lectura_ok = true;
 
-        // 1. Juntamos todos los fragmentos de memoria física en un solo buffer
         for (int i = 0; i < list_size(pet->pares); i++) {
             par_memoria_t* par = list_get(pet->pares, i);
             void* fragmento = placa_leer_memoria(job->jid, par->direccion_fisica, par->tamanio);
@@ -158,15 +162,12 @@ static void* hilo_atender_checkpoint(void* arg) {
             free(fragmento);
         }
 
-        // 2. Mandamos a persistir al Storage (solo si se pudo leer todo)
         bool guardado_ok = lectura_ok &&
             storage_guardar_checkpoint(pet->nombre_cp, buffer, total) > 0;
         free(buffer);
 
-        // 3. Con la operación terminada, deslockeamos (haya salido bien o mal)
         placa_deslockear_paginas(job->jid);
 
-        // 4. Recién ahora el Job cambia de estado
         if (guardado_ok) {
             planificador_desbloquear_job(job);
         } else {
@@ -175,12 +176,9 @@ static void* hilo_atender_checkpoint(void* arg) {
 
     } else if (strcmp(pet->nombre_syscall, "LOAD_CHECKPOINT") == 0) {
         uint32_t total = calcular_tamanio_pares(pet->pares);
-
-        // 1. Pedimos el contenido completo al Storage
         unsigned char* buffer = storage_cargar_checkpoint(pet->nombre_cp, total);
 
         if (buffer != NULL) {
-            // 2. Escribimos cada fragmento en las direcciones físicas correspondientes
             uint32_t offset = 0;
             for (int i = 0; i < list_size(pet->pares); i++) {
                 par_memoria_t* par = list_get(pet->pares, i);
@@ -192,13 +190,11 @@ static void* hilo_atender_checkpoint(void* arg) {
             placa_deslockear_paginas(job->jid);
             planificador_desbloquear_job(job);
         } else {
-            // Si no existe en Storage, igual hay que deslockear las páginas antes de finalizar
             placa_deslockear_paginas(job->jid);
             planificador_finalizar_job(job, "ERROR_LOAD_CHECKPOINT");
         }
 
     } else if (strcmp(pet->nombre_syscall, "DELETE_CHECKPOINT") == 0) {
-        // No opera sobre memoria ni finaliza el Job si no existe
         storage_eliminar_checkpoint(pet->nombre_cp);
         planificador_desbloquear_job(job);
     }
@@ -233,8 +229,8 @@ static void atender_syscall_bloqueante(t_job* job, int socket_core){
     char* nombre_syscall = strtok_r(buffer, " ", &resto);
     if (nombre_syscall == NULL) return;
 
-       log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
-            job->jid, nombre_syscall);
+    log_info(logger_planificador, "## (%u) - Solicitó syscall: %s",
+             job->jid, nombre_syscall);
 
     if (strcmp(nombre_syscall, "EXIT") == 0) {
         planificador_finalizar_job(job, "EXIT");
@@ -264,7 +260,6 @@ static void atender_syscall_bloqueante(t_job* job, int socket_core){
         return;
     }
 
-    // Si no fue EXIT, ni un servicio, ni un checkpoint:
     log_error(logger_planificador, "## (%u) - Syscall bloqueante desconocida: %s", job->jid, nombre_syscall);
     planificador_finalizar_job(job, "SYSCALL_DESCONOCIDA");
 }
@@ -302,7 +297,6 @@ void* atender_core(void* socket_core_ptr) {
     int socket_core = *(int*)socket_core_ptr;
     free(socket_core_ptr);
 
-    
     uint32_t tam_nombre = 0;
     if (recibir_paquete_seguro(socket_core, &tam_nombre, sizeof(uint32_t)) > 0) {
         char* nombre_modulo = malloc(tam_nombre);
@@ -313,14 +307,12 @@ void* atender_core(void* socket_core_ptr) {
     }
 
     while (1) {
-        
         t_job* job = planificador_obtener_siguiente_job(socket_core);
         if (job == NULL) break;
 
         job->socket_core_asignado = socket_core;
-        planificador_cambiar_estado(job, ESTADO_EXEC);
-
         pthread_mutex_lock(&mutex_colas);
+        planificador_cambiar_estado(job, ESTADO_EXEC);
         list_add(jobs_exec, job);
         pthread_mutex_unlock(&mutex_colas);
 
@@ -328,7 +320,6 @@ void* atender_core(void* socket_core_ptr) {
         enviar_paquete_seguro(socket_core, &op_ejecutar, sizeof(codigo_operacion_e));
         enviar_contexto_por_red(socket_core, &job->contexto);
 
-        
         contexto_hilo_core_t ctx_quantum;
         ctx_quantum.socket = socket_core;
         ctx_quantum.job_liberado = 0;
@@ -337,14 +328,20 @@ void* atender_core(void* socket_core_ptr) {
 
         pthread_t hilo_quantum;
         if (g_algoritmo == ALGO_RR) {
-        pthread_create(&hilo_quantum, NULL, temporizador_quantum, &ctx_quantum);
-} 
+            pthread_create(&hilo_quantum, NULL, temporizador_quantum, &ctx_quantum);
+        }
 
-        
         contexto_ejecucion_t* contexto_devuelto;
-        while ((contexto_devuelto = recibir_contexto_por_red(socket_core)) != NULL && contexto_devuelto->motivo_del_desalojo == SYSCALL_NO_BLOQUEANTE) {
-        atender_syscall_no_bloqueante(&ctx_quantum, job, contexto_devuelto);
-        free(contexto_devuelto);
+        bool job_finalizado_en_syscall = false;
+
+        while ((contexto_devuelto = recibir_contexto_por_red(socket_core)) != NULL &&
+               contexto_devuelto->motivo_del_desalojo == SYSCALL_NO_BLOQUEANTE) {
+            bool continuar = atender_syscall_no_bloqueante(&ctx_quantum, job, contexto_devuelto);
+            free(contexto_devuelto);
+            if (!continuar) {
+                job_finalizado_en_syscall = true;
+                break;
+            }
         }
 
         pthread_mutex_lock(&ctx_quantum.mutex_flag);
@@ -352,14 +349,16 @@ void* atender_core(void* socket_core_ptr) {
         pthread_mutex_unlock(&ctx_quantum.mutex_flag);
 
         if (g_algoritmo == ALGO_RR) {
-         pthread_cancel(hilo_quantum);
-         pthread_join(hilo_quantum, NULL);
-}
+            pthread_cancel(hilo_quantum);
+            pthread_join(hilo_quantum, NULL);
+        }
         pthread_mutex_destroy(&ctx_quantum.mutex_flag);
-        
+
+        if (job_finalizado_en_syscall) {
+            continue;
+        }
 
         if (contexto_devuelto == NULL) {
-            
             placa_deslockear_paginas(job->jid);
             pthread_mutex_lock(&mutex_colas);
             list_remove_element(jobs_exec, job);
@@ -373,7 +372,7 @@ void* atender_core(void* socket_core_ptr) {
         job->contexto = *contexto_devuelto;
         job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
         if(g_algoritmo == ALGO_HRRN){
-            job->estimacion_proxima_rafaga = g_HRRN_alpha * job->ultimo_tiempo_real_de_ejecucion + (1-g_HRRN_alpha) * job->estimacion_proxima_rafaga;
+            job->estimacion_proxima_rafaga = g_HRRN_alpha * job->ultimo_tiempo_real_de_ejecucion + (1 - g_HRRN_alpha) * job->estimacion_proxima_rafaga;
         }
         codigo_operacion_e motivo = contexto_devuelto->motivo_del_desalojo;
         free(contexto_devuelto);
@@ -386,22 +385,21 @@ void* atender_core(void* socket_core_ptr) {
         
         if (motivo == SYSCALL_BLOQUEANTE) {
             atender_syscall_bloqueante(job, socket_core);
-            } 
+        } 
         else if (motivo == ERROR_PAGE_FAULT) {
             atender_page_fault(job);
         }
         else if (motivo == FIN_DE_QUANTUM) {
             log_info(logger_planificador, "## (%u) - Desalojado por fin de quantum", job->jid);
-            planificador_cambiar_estado(job, ESTADO_READY);
             pthread_mutex_lock(&mutex_colas);
-            list_add(cola_ready, job); // al final de la cola
+            planificador_cambiar_estado(job, ESTADO_READY);
+            list_add(cola_ready, job);
             pthread_mutex_unlock(&mutex_colas);
             sem_post(&sem_hay_ready);
         }
-        else{
+        else {
             planificador_finalizar_job(job, "MOTIVO_DESCONOCIDO");
         }
-
     }
 
     close(socket_core);

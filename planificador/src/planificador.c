@@ -88,34 +88,31 @@ uint32_t planificador_agregar_job_new(char* path_pseudocodigo) {
 void planificador_cambiar_estado(t_job* job, estado_job_e nuevo_estado) {
     estado_job_e anterior = job->estado;
     job->estado = nuevo_estado;
-    if(anterior == ESTADO_NEW && nuevo_estado == ESTADO_READY) {
+
+    if (anterior == ESTADO_NEW && nuevo_estado == ESTADO_READY) {
         job->tiempo_de_espera_en_new = obtener_tiempo_actual() - job->ingreso_a_new;
     }
-    if(anterior == ESTADO_READY && nuevo_estado != ESTADO_READY){
+    if (anterior == ESTADO_READY && nuevo_estado != ESTADO_READY) {
         job->tiempo_de_espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
         job->tiempo_total_en_ready += job->tiempo_de_espera;
     }
-    if (nuevo_estado == ESTADO_READY){
+    if (nuevo_estado == ESTADO_READY) {
         job->tiempo_de_ingreso_ready = obtener_tiempo_actual();
     }
     if (nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC) {
         job->cant_ready_a_exec++;
         job->tiempo_de_ingreso_exec = obtener_tiempo_actual();
     }
-    if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC){
+    if (nuevo_estado == ESTADO_READY && anterior == ESTADO_EXEC) {
         job->ultimo_tiempo_real_de_ejecucion = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
     }
-    if(nuevo_estado == ESTADO_EXEC && anterior != ESTADO_EXEC){
-        job->tiempo_de_ingreso_exec = obtener_tiempo_actual();
-    }
-    if(nuevo_estado != ESTADO_EXEC && anterior == ESTADO_EXEC){
+    if (nuevo_estado != ESTADO_EXEC && anterior == ESTADO_EXEC) {
         double tiempo_de_exec = obtener_tiempo_actual() - job->tiempo_de_ingreso_exec;
         job->tiempo_total_de_ejecucion += tiempo_de_exec;
     }
 
     log_info(logger_planificador, "## (%u) Pasa del estado %s al estado %s",
              job->jid, estado_to_string(anterior), estado_to_string(nuevo_estado));
-    
 }
 
 // ---------- LARGO PLAZO ----------
@@ -199,51 +196,51 @@ void placa_finalizar_job(uint32_t jid){
 }
 
 void* placa_leer_memoria(uint32_t jid, uint32_t direccion_fisica, uint32_t tamanio){
-        if(fd_conexion_placa < 0) return NULL;
+    if(fd_conexion_placa < 0) return NULL;
 
-        codigo_operacion_e operacion = LEER_DE_MEMORIA;
-        void* contenido = malloc(tamanio);
+    codigo_operacion_e operacion = LEER_DE_MEMORIA;
+    void* contenido = malloc(tamanio);
 
-        pthread_mutex_lock(&mutex_placa);
-        enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
-        enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
-        int resultado = recibir_paquete_seguro(fd_conexion_placa, contenido, tamanio);
-        pthread_mutex_unlock(&mutex_placa);
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
+    int resultado = recibir_paquete_seguro(fd_conexion_placa, contenido, tamanio);
+    pthread_mutex_unlock(&mutex_placa);
 
-        if(resultado <= 0){
-            free(contenido);
-            return NULL;
-        }
+    if(resultado <= 0){
+        free(contenido);
+        return NULL;
+    }
 
-        log_info(logger_planificador, "## (%u) - Lectura - Dirección Física: %u - Tamaño: %u",
-                    jid, direccion_fisica, tamanio);
+    log_info(logger_planificador, "## (%u) - Lectura - Dirección Física: %u - Tamaño: %u",
+             jid, direccion_fisica, tamanio);
 
-        return contenido;
+    return contenido;
 }
 
 int placa_escribir_memoria(uint32_t jid, uint32_t direccion_fisica, void* contenido, uint32_t tamanio){
-        if(fd_conexion_placa < 0) return -1;
+    if(fd_conexion_placa < 0) return -1;
 
-        codigo_operacion_e operacion = ESCRIBIR_EN_MEMORIA;
-        uint32_t ack = 0;
+    codigo_operacion_e operacion = ESCRIBIR_EN_MEMORIA;
+    uint32_t ack = 0;
 
-        pthread_mutex_lock(&mutex_placa);
-        enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
-        enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
-        enviar_paquete_seguro(fd_conexion_placa, contenido, tamanio);
-        int resultado = recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
-        pthread_mutex_unlock(&mutex_placa);
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete_seguro(fd_conexion_placa, &operacion, sizeof(codigo_operacion_e));
+    enviar_paquete_seguro(fd_conexion_placa, &jid, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &direccion_fisica, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, &tamanio, sizeof(uint32_t));
+    enviar_paquete_seguro(fd_conexion_placa, contenido, tamanio);
+    int resultado = recibir_paquete_seguro(fd_conexion_placa, &ack, sizeof(uint32_t));
+    pthread_mutex_unlock(&mutex_placa);
 
-        if(resultado <= 0) return -1;
+    if(resultado <= 0) return -1;
 
-        log_info(logger_planificador, "## (%u) - Escritura - Dirección Física: %u - Tamaño: %u",
-                    jid, direccion_fisica, tamanio);
+    log_info(logger_planificador, "## (%u) - Escritura - Dirección Física: %u - Tamaño: %u",
+             jid, direccion_fisica, tamanio);
 
-        return 1;
+    return 1;
 }
 
 uint32_t placa_cargar_pagina(uint32_t jid, uint32_t nro_pagina) {
@@ -284,20 +281,19 @@ void* hilo_largo_plazo(void* arg) {
 }
 
 // ---------- CORTO PLAZO ----------
-
 static void calcular_prioridad_debug(t_job* job){
     double espera = obtener_tiempo_actual() - job->tiempo_de_ingreso_ready;
     double estimacion = job->estimacion_proxima_rafaga;
     if(estimacion > 0.0)
-    job->prioridad = (espera + estimacion) / estimacion;
+        job->prioridad = (espera + estimacion) / estimacion;
     log_info(logger_planificador, "## (%u) - Prioridad HRRN calculada: %.2f - Estimación próxima ráfaga: %.2f", 
-         job->jid, job->prioridad, job->estimacion_proxima_rafaga);
+             job->jid, job->prioridad, job->estimacion_proxima_rafaga);
 }
 
 static void calcular_prioridades_ready(t_list* lista) {
     for (int i = 0; i < list_size(lista); i++) {
         t_job* job = list_get(lista, i);
-        calcular_prioridad_debug(job); // actualiza job->prioridad y loguea
+        calcular_prioridad_debug(job);
     }
 }
 
@@ -314,19 +310,16 @@ static t_job* extraer_proximo_job() {
             calcular_prioridades_ready(cola_ready);
             list_sort(cola_ready, comparador_prioridad);
         }
-        // Para FIFO y RR alcanza con FIFO puro sobre la cola
         job = list_remove(cola_ready, 0);
     }
     pthread_mutex_unlock(&mutex_colas);
     return job;
 }
 
-
 static bool core_conectado(int socket_core) {
     char byte;
-    // Espía el socket sin consumir datos y sin bloquearse
     ssize_t n = recv(socket_core, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
-    if (n == 0) return false;   // el Core cerró la conexión
+    if (n == 0) return false;
     if (n < 0) return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
     return true;
 }
@@ -334,7 +327,7 @@ static bool core_conectado(int socket_core) {
 t_job* planificador_obtener_siguiente_job(int socket_core) {
     sem_wait(&sem_hay_ready);
     if (!core_conectado(socket_core)) {
-        sem_post(&sem_hay_ready);   // el Job queda para otro Core
+        sem_post(&sem_hay_ready);
         return NULL;
     }
     return extraer_proximo_job();
@@ -354,7 +347,7 @@ void planificador_desbloquear_job(t_job* job){
     list_add(cola_ready, job);
     pthread_mutex_unlock(&mutex_colas);
     sem_post(&sem_hay_ready);
-    }
+}
 
 void planificador_finalizar_job(t_job* job, const char* motivo) {
     pthread_mutex_lock(&mutex_colas);
@@ -370,7 +363,7 @@ void planificador_finalizar_job(t_job* job, const char* motivo) {
     log_info(logger_planificador,
         "## (%u) finalizó su ejecución con motivo de %s. Estadísticas: "
         "Tiempo total de ejecución=%.2f, Tiempo acumulado de espera=%.2f, Tiempo acumulado para ingresar=%.2f, Memoria dinámica máxima=%u, syscalls=%u, page_faults=%u, ready_a_exec=%u ",
-        job->jid, motivo, tiempo_total_desde_inicio, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->memoria_dinamica_maxima,job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
+        job->jid, motivo, tiempo_total_desde_inicio, job->tiempo_total_en_ready, job->tiempo_de_espera_en_new, job->memoria_dinamica_maxima, job->cant_syscalls, job->cant_page_faults, job->cant_ready_a_exec);
 
     pthread_mutex_lock(&mutex_colas);
     list_remove_element(jobs_todos, job);

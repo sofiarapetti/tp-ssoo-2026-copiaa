@@ -54,7 +54,11 @@ static void atender_loader(peticion_servicio_t* peticion) {
         par_memoria_t* par = list_get(peticion->pares, i);
         void* contenido = calloc(1, par->tamanio);
         fread(contenido, 1, par->tamanio, archivo);
-        placa_escribir_memoria(peticion->job->jid, par->direccion_fisica, contenido, par->tamanio);
+        if (placa_escribir_memoria(peticion->job->jid, par->direccion_fisica, contenido, par->tamanio) < 0) {
+            log_error(logger_planificador, "## (%u) - Loader falló al escribir en memoria", peticion->job->jid);
+            free(contenido);
+            break;
+        }
         free(contenido);
     }
     fclose(archivo);
@@ -81,7 +85,10 @@ static void atender_labeler(peticion_servicio_t* peticion) {
     uint32_t desplazamiento = 0;
     for (int i = 0; i < list_size(peticion->pares); i++) {
         par_memoria_t* par = list_get(peticion->pares, i);
-        placa_escribir_memoria(peticion->job->jid, par->direccion_fisica, ingreso + desplazamiento, par->tamanio);
+        if (placa_escribir_memoria(peticion->job->jid, par->direccion_fisica, ingreso + desplazamiento, par->tamanio) < 0) {
+            log_error(logger_planificador, "## (%u) - Labeler falló al escribir en memoria", peticion->job->jid);
+            break;
+        }
         desplazamiento += par->tamanio;
     }
     free(ingreso);
@@ -111,6 +118,8 @@ static void atender_logger(peticion_servicio_t* peticion) {
     if (reporte != NULL) {
         fprintf(reporte, "## (%u) - %s\n", peticion->job->jid, hexa);
         fclose(reporte);
+    } else {
+        log_error(logger_planificador, "## (%u) - Logger no pudo abrir el archivo de reportes: %s", peticion->job->jid, g_path_reportes);
     }
     free(hexa);
 }
