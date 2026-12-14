@@ -239,7 +239,7 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                     uint32_t encontrados = buscar_n_bloques_libres(path_storage, cant_bloques_necesarios, bloques_nuevos, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
 
                     if(encontrados < cant_bloques_necesarios){
-                        log_info(logger_storage , "##ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
+                        log_info(logger_storage , "## ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
 
                     }else {
 

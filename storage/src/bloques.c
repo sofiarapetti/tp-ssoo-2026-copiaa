@@ -3,12 +3,9 @@
 #include <stdlib.h>
 
 off_t calcular_offset_bloque(uint32_t numero_bloque, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio){
-    off_t offset_fat = (off_t) cant_bloques *  sizeof(uint32_t);
-    off_t offset_directorio  = (off_t) cant_bloques_directorio * tam_bloque;
-    off_t offset_bloques_datos = tam_bloque + offset_fat + offset_directorio;
-
-    return offset_bloques_datos + ((off_t) numero_bloque * tam_bloque);
-    
+    (void) cant_bloques;
+    (void) cant_bloques_directorio;
+    return (off_t) numero_bloque * tam_bloque;
 }
 
 void* leer_bloque(char* path, uint32_t numero_bloque, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger){

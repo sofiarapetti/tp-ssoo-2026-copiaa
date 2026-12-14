@@ -5,6 +5,17 @@
 #include <unistd.h>
 #include "bloques.h"
 
+//cantidad de bloques que ocupa la FAT (una entrada uint32_t por bloque, redondeando hacia arriba)
+static uint32_t bloques_fat(uint32_t cant_bloques, uint32_t tam_bloque){
+    return (cant_bloques * sizeof(uint32_t) + tam_bloque -1) / tam_bloque;
+}
+
+//el directorio empieza despues del superbloque (bloque 0 ) y de la FAT
+static off_t offset_directorio(uint32_t cant_bloques, uint32_t tam_bloque){
+    return (off_t) (1+ bloques_fat(cant_bloques, tam_bloque)) * tam_bloque;
+}
+
+
 static int formatear_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio, t_log* logger) {
     FILE* archivo = fopen(path, "wb+");
     if(archivo == NULL){
@@ -27,10 +38,19 @@ static int formatear_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_
     fwrite(ceros_superbloque, padding_superbloque, 1, archivo);
     free(ceros_superbloque);
 
-    //2. FAT: una entrada en 0 (libre) por cada bloque de datos 
-    uint32_t entrada_fat_libre = BLOQUE_LIBRE;
+    //2. FAT: una entrada por cada bloque del volumen. Los bloques del superbloque, la FAT
+    //   y el directorio se marcan como reservados; el resto (bloques de datos) como libres.
+    uint32_t cant_reservados = 1 + bloques_fat(cant_bloques, tam_bloque) + cant_bloques_directorio;
     for (uint32_t i = 0; i < cant_bloques; i++){
-        fwrite(&entrada_fat_libre, sizeof(uint32_t), 1, archivo);
+        uint32_t entrada = (i < cant_reservados) ? BLOQUE_RESERVADO : BLOQUE_LIBRE;
+        fwrite(&entrada, sizeof(uint32_t), 1, archivo);
+    }
+    // completar con ceros el último bloque de la FAT
+    uint32_t padding_fat = bloques_fat(cant_bloques, tam_bloque) * tam_bloque - cant_bloques * sizeof(uint32_t);
+    if (padding_fat > 0) {
+        char* ceros_fat = calloc(1, padding_fat);
+        fwrite(ceros_fat, padding_fat, 1, archivo);
+        free(ceros_fat);
     }
 
     //3. directorio: todas las entradas en cero (estado = 0 = libre)
@@ -41,10 +61,9 @@ static int formatear_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_
     }
     free(bloque_vacio);
 
-    //4. bloques de datos: no hace falta escribir nada, solo reservamos en el archivo
+    //4. bloques de datos: el volumen completo mode exactamente cant_bloques* tam_bloque
     fflush(archivo);
-    off_t tamanio_hasta_ahora = ftello(archivo);
-    off_t tamanio_total = tamanio_hasta_ahora + ((off_t) cant_bloques * tam_bloque);
+    off_t tamanio_total =(off_t) cant_bloques * tam_bloque;
     ftruncate(fileno(archivo), tamanio_total);
 
     fclose(archivo);
@@ -101,8 +120,7 @@ t_entrada_directorio* leer_directorio(char* path, uint32_t cant_bloques, uint32_
         return NULL;
     }
 
-    off_t offset_directorio = (off_t) tam_bloque + ((off_t) cant_bloques * sizeof(uint32_t));
-    fseeko(archivo, offset_directorio, SEEK_SET);
+    fseeko(archivo, offset_directorio(cant_bloques, tam_bloque), SEEK_SET);
 
     fread(entradas, sizeof(t_entrada_directorio), cant_entradas, archivo);
 
@@ -117,8 +135,8 @@ void escribir_entrada_directorio(char* path, uint32_t indice, t_entrada_director
         return;
     }
 
-    off_t offset_directorio = (off_t) tam_bloque + ((off_t) cant_bloques * sizeof(uint32_t));
-    off_t offset_entrada = offset_directorio +  ((off_t) indice * sizeof(t_entrada_directorio));
+    
+    off_t offset_entrada = offset_directorio(cant_bloques, tam_bloque) +  ((off_t) indice * sizeof(t_entrada_directorio));
 
     fseeko(archivo, offset_entrada, SEEK_SET);
 
