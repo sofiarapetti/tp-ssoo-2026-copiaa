@@ -103,7 +103,7 @@ t_superbloque leer_superbloque(char* path, t_log* logger){
         log_error (logger, "No se pudo abrir el archivo de storage para leer el superbloque");
         return superbloque;
     }
-
+    esperar_acceso_bloque();
     fread(&superbloque, sizeof(t_superbloque), 1 , archivo);
     fclose(archivo);
 
@@ -119,7 +119,7 @@ t_entrada_directorio* leer_directorio(char* path, uint32_t cant_bloques, uint32_
         free(entradas);
         return NULL;
     }
-
+    esperar_acceso_bloque();
     fseeko(archivo, offset_directorio(cant_bloques, tam_bloque), SEEK_SET);
 
     fread(entradas, sizeof(t_entrada_directorio), cant_entradas, archivo);
@@ -135,7 +135,7 @@ void escribir_entrada_directorio(char* path, uint32_t indice, t_entrada_director
         return;
     }
 
-    
+    esperar_acceso_bloque();
     off_t offset_entrada = offset_directorio(cant_bloques, tam_bloque) +  ((off_t) indice * sizeof(t_entrada_directorio));
 
     fseeko(archivo, offset_entrada, SEEK_SET);
