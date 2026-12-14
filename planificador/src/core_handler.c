@@ -359,6 +359,7 @@ void* atender_core(void* socket_core_ptr) {
         
 
         if (contexto_devuelto == NULL) {
+            job->cant_ready_a_exec--;
             
             placa_deslockear_paginas(job->jid);
             pthread_mutex_lock(&mutex_colas);
