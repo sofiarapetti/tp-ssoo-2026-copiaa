@@ -41,11 +41,23 @@ void* consola_storage(void* args){
         t_entrada_directorio* directorio = leer_directorio(args_consola -> path_storage, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, args_consola -> logger);
 
         if(directorio != NULL){
+            const char* borde = "+------------------------+------------+---------------+\n";
+            printf("%s", borde);
+            printf("| %-22s | %-10s | %-13s |\n", "Nombre", "Tamanio", "Primer bloque");
+            printf("%s", borde);
+
+            uint32_t cant_checkpoints = 0;
             for(uint32_t i=0; i < cant_entradas; i++){
                 if(directorio[i].estado == 1){
-                    printf ("Nombre: %s | Tamanio: %u | Primer bloque: %u\n",directorio[i].nombre,  directorio[i].tamanio, directorio[i].primer_bloque);
+                    printf("| %-22s | %10u | %13u |\n", directorio[i].nombre, directorio[i].tamanio, directorio[i].primer_bloque);
+                    cant_checkpoints++;
                 }
             }
+            if(cant_checkpoints == 0){
+                printf("|%*s%s%*s|\n", 18, "", "(directorio vacío)", 17, "");
+            }
+
+            printf("%s", borde);
             free(directorio);
         }
 

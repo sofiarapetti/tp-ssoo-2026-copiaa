@@ -76,20 +76,33 @@ static uint32_t puntero_clock = 0;
 // ============================================================================
 // FUNCIONES AUXILIARES Y GESTIÓN DE RECURSOS
 // ============================================================================
-void liberar_recursos(int numero_senial) {
-    (void) numero_senial;
+// Señales que cierran la Placa (Ctrl+C y kill). Se bloquean en todos los hilos y las
+// atiende un único hilo con sigwait, así el cierre corre como código normal y no dentro
+// de un handler, donde log_info, free o exit pueden trabarse.
+static sigset_t seniales_de_cierre;
+
+static void* esperar_cierre(void* argumento_inutil) {
+    (void) argumento_inutil;
+    int senial = 0;
+    sigwait(&seniales_de_cierre, &senial);
+
     log_info(logger_placa, "## Cerrando Placa y liberando recursos...");
+
+    // Se toman los locks en el orden de siempre: así ningún hilo queda a mitad de una
+    // escritura en memoria o en el Offload cuando el proceso termina.
+    pthread_mutex_lock(&mutex_jobs);
+    pthread_mutex_lock(&mutex_memoria);
+    pthread_mutex_lock(&mutex_offload);
+
     if (socket_servidor >= 0) close(socket_servidor);
     if (archivo_offload) fclose(archivo_offload);
-    if (bitmap_offload) bitarray_destroy(bitmap_offload);
-    if (buffer_bitmap_offload) free(buffer_bitmap_offload);
-    if (memoria_usuario) free(memoria_usuario);
-    if (tabla_marcos) free(tabla_marcos);
-    if (jobs_registrados) dictionary_destroy(jobs_registrados);
-    if (path_instrucciones) free(path_instrucciones);
-    if (config_placa) config_destroy(config_placa);
-    if (logger_placa) log_destroy(logger_placa);
-    exit(EXIT_SUCCESS);
+    fflush(stdout);
+
+    // _exit y no exit: exit() espera el lock de stdin, que tiene tomado el hilo de la
+    // consola mientras está bloqueado en fgets, y el proceso nunca terminaba.
+    // La memoria del proceso la libera el sistema operativo al terminar.
+    _exit(EXIT_SUCCESS);
+    return NULL;
 }
 
 // Busca un job por JID. Requiere mutex_jobs tomado por el llamador.
@@ -764,7 +777,12 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
 // MAIN DE INICIALIZACIÓN
 // ============================================================================
 int main(int argc, char* argv[]) {
-    signal(SIGINT, liberar_recursos);
+    // Bloquear SIGINT y SIGTERM antes de crear cualquier hilo: todos heredan la máscara
+    // y sólo el hilo esperar_cierre las recibe.
+    sigemptyset(&seniales_de_cierre);
+    sigaddset(&seniales_de_cierre, SIGINT);
+    sigaddset(&seniales_de_cierre, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &seniales_de_cierre, NULL);
     signal(SIGPIPE, SIG_IGN);
 
     if (argc < 2) {
@@ -813,6 +831,11 @@ int main(int argc, char* argv[]) {
     bitmap_offload = bitarray_create_with_mode(buffer_bitmap_offload, bytes_bitmap_offload, LSB_FIRST);
 
     jobs_registrados = dictionary_create();
+
+    //hilo que atiende crtl+c /kill y cierra la placa
+    pthread_t hilo_cierre;
+    pthread_create(&hilo_cierre, NULL, esperar_cierre, NULL);
+    pthread_detach(hilo_cierre);
 
     // 3. Hilo de Consola Interactiva Local por stdin
     pthread_t hilo_consola;
