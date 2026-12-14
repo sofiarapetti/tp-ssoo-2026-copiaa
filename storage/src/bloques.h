@@ -7,7 +7,10 @@
 
 #define BLOQUE_LIBRE 0x00000000
 #define FIN_DE_CADENA 0x0FFFFFFF
-#define BLOQUE_RESERVADO 0xFFFFFFE
+#define BLOQUE_RESERVADO 0x0FFFFFFE
+
+extern int retardo_acceso_bloque;
+void esperar_acceso_bloque(void);
 
 
 off_t calcular_offset_bloque(uint32_t numero_bloque, uint32_t cant_bloques, uint32_t tam_bloque, uint32_t cant_bloques_directorio);

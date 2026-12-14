@@ -199,7 +199,11 @@ static void* hilo_atender_checkpoint(void* arg) {
 
     } else if (strcmp(pet->nombre_syscall, "DELETE_CHECKPOINT") == 0) {
         // No opera sobre memoria ni finaliza el Job si no existe
-        storage_eliminar_checkpoint(pet->nombre_cp);
+        int resultado = storage_eliminar_checkpoint(pet->nombre_cp);
+        if (resultado != 0) {
+            log_info(logger_planificador, "## (%u) - DELETE_CHECKPOINT: el Checkpoint %s no existe, el Job continúa",
+                     job->jid, pet->nombre_cp ? pet->nombre_cp : "(null)");
+        }
         planificador_desbloquear_job(job);
     }
 

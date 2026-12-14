@@ -5,8 +5,6 @@
 #include <commons/log.h>
 #include "filesystem.h"
 
-#define TAM_BLOQUE_MAXIMO 4096
-
 typedef enum{
     REGISTRO_INICIO = 1,
     REGISTRO_MOD_BLOQUE,
@@ -20,12 +18,14 @@ typedef enum{
     MARCA_APPLIED,
 } tipo_marca_e;
 
+// Un registro del journal ya leído del archivo de texto (se usa en la recuperación).
 typedef struct {
     uint32_t id_asiento;
     tipo_registro_journal_e tipo;
 
     uint32_t numero_bloque;
-    uint8_t contenido_bloque [TAM_BLOQUE_MAXIMO];
+    uint8_t* contenido_bloque;   // memoria dinámica, del tamaño del bloque
+    uint32_t tam_contenido;
 
     uint32_t numero_entrada_fat;
     uint32_t valor_fat;
@@ -37,7 +37,6 @@ typedef struct {
 }t_registro_journal;
 
 uint32_t obtener_proximo_id_asiento(char* path_journal);
-void escribir_registro_journal(char* path_journal, t_registro_journal registro, t_log* logger);
 
 uint32_t iniciar_asiento(char* path_journal, t_log* logger);
 void registrar_mod_bloque(char* path_journal, uint32_t id_asiento, uint32_t numero_bloque, void* contenido_bloque, uint32_t tam_bloque, t_log* logger);

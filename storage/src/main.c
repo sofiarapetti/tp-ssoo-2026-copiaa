@@ -64,7 +64,8 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
             uint32_t resultado;
 
             if(indice_existente == -1){
-                resultado = 1; // no existe el checkpoint
+                resultado = 1;
+                log_info(logger_storage, "## ERROR - Checkpoint inexistente al intentar eliminar: %s", nombre_buscado); // no existe el checkpoint
             }else{
                 uint32_t tamanio_eliminado = directorio [indice_existente].tamanio;
 
@@ -263,11 +264,11 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                                 bytes_a_escribir = superbloque.tam_bloque;
                             }
 
-                            uint8_t bloque_a_escribir[TAM_BLOQUE_MAXIMO];
-                            memset(bloque_a_escribir, 0, superbloque.tam_bloque);
+                            uint8_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
                             memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
 
                             registrar_mod_bloque(path_journal, id_asiento, bloques_nuevos[b], bloque_a_escribir, superbloque.tam_bloque, logger_storage);
+                            free(bloque_a_escribir);
 
                             uint32_t valor_fat_siguiente = (b == cant_bloques_necesarios -1) ? FIN_DE_CADENA : bloques_nuevos[b+1];
                             registrar_mod_fat(path_journal, id_asiento, bloques_nuevos[b], valor_fat_siguiente, logger_storage);
@@ -293,7 +294,7 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                             uint32_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
                             memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
 
-                            usleep(retardo_acceso_bloque * 1000);
+                            
                             log_info(logger_storage, "## Acceso Bloque- Checkpoint: %s - Bloque: %u", nombre_buscado, bloques_nuevos[b]);
                             escribir_bloque(path_storage, bloques_nuevos[b], bloque_a_escribir, superbloque.cant_bloques, superbloque.tam_bloque, superbloque.cant_bloques_directorio, logger_storage);
                             free(bloque_a_escribir);
@@ -390,6 +391,7 @@ int main(int argc, char* argv[]) {
 
     pthread_t hilo_consola;
     pthread_create(&hilo_consola, NULL, consola_storage, &args_consola);
+    pthread_detach(hilo_consola);
 
 
 

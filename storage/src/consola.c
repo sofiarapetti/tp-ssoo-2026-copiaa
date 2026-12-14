@@ -24,7 +24,7 @@ void* consola_storage(void* args){
         fflush(stdout);
 
         if (fgets(linea, sizeof(linea), stdin) == NULL) {
-            continue;
+            break;
         }
 
         linea[strcspn(linea, "\n")] = 0;
