@@ -590,7 +590,13 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
 
                 void* buffer_lectura = malloc(tamanio_lectura);
                 pthread_mutex_lock(&mutex_memoria);
-                memcpy(buffer_lectura, (char*) memoria_usuario + direccion_fisica, tamanio_lectura);
+                if ((uint64_t)direccion_fisica + tamanio_lectura > (uint64_t)cantidad_marcos * tamanio_pagina) {
+                    log_error(logger_placa, "## JID: %u - Lectura fuera de rango - Dir. Física: %u - Tamaño: %u",
+                    jid, direccion_fisica, tamanio_lectura);
+                    memset(buffer_lectura, 0, tamanio_lectura);
+                } else {
+                    memcpy(buffer_lectura, (char*) memoria_usuario + direccion_fisica, tamanio_lectura);
+                }
                 pthread_mutex_unlock(&mutex_memoria);
 
                 log_info(logger_placa, "## JID: %u - Lectura - Dir. Física: %u - Tamaño: %u", jid, direccion_fisica, tamanio_lectura);
@@ -615,15 +621,20 @@ void* atender_cliente_placa(void* socket_cliente_ptr) {
 
                 pthread_mutex_lock(&mutex_jobs);
                 pthread_mutex_lock(&mutex_memoria);
-                memcpy((char*) memoria_usuario + direccion_fisica, buffer_escritura, tamanio_escritura);
-                
-                uint32_t numero_marco = direccion_fisica / tamanio_pagina;
-                entrada_pagina_t* pagina_escrita = pagina_de_marco(numero_marco);
-                
-                if (pagina_escrita) {
-                    pagina_escrita->modificado = true;
-                    pagina_escrita->uso = true;
-                    clock_gettime(CLOCK_MONOTONIC, &pagina_escrita->ultimo_acceso);
+                if ((uint64_t)direccion_fisica + tamanio_escritura > (uint64_t)cantidad_marcos * tamanio_pagina) {
+                    log_error(logger_placa, "## JID: %u - Escritura fuera de rango - Dir. Física: %u - Tamaño: %u",
+                            jid, direccion_fisica, tamanio_escritura);
+                } else {
+                    memcpy((char*) memoria_usuario + direccion_fisica, buffer_escritura, tamanio_escritura);
+
+                    uint32_t numero_marco = direccion_fisica / tamanio_pagina;
+                    entrada_pagina_t* pagina_escrita = pagina_de_marco(numero_marco);
+
+                    if (pagina_escrita) {
+                        pagina_escrita->modificado = true;
+                        pagina_escrita->uso = true;
+                        clock_gettime(CLOCK_MONOTONIC, &pagina_escrita->ultimo_acceso);
+                    }
                 }
                 pthread_mutex_unlock(&mutex_memoria);
                 pthread_mutex_unlock(&mutex_jobs);
