@@ -101,7 +101,9 @@ static void* esperar_cierre(void* argumento_inutil) {
     // _exit y no exit: exit() espera el lock de stdin, que tiene tomado el hilo de la
     // consola mientras está bloqueado en fgets, y el proceso nunca terminaba.
     // La memoria del proceso la libera el sistema operativo al terminar.
-    _exit(EXIT_SUCCESS);
+    signal(senial, SIG_DFL);
+    pthread_sigmask(SIG_UNBLOCK, &seniales_de_cierre, NULL);
+    raise(senial);
     return NULL;
 }
 
