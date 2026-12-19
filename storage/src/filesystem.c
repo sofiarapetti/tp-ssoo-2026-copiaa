@@ -87,12 +87,23 @@ int inicializar_filesystem(char* path, uint32_t cant_bloques, uint32_t tam_bloqu
     fread(&superbloque, sizeof(t_superbloque), 1, archivo); //lee del archivo justo los bytes que ocupa con un t_superbloque y los guarda en la variable superbloque 
     fclose (archivo);
 
-    if (strncmp(superbloque.firma, FIRMA_FS, TAM_FIRMA) == 0) { //  compara la firma leida contra la esperada , si da 0 es porque son iguales
+    if (strncmp(superbloque.firma, FIRMA_FS, TAM_FIRMA) == 0) {
+
+    // Ademas de la firma, hay que validar que la geometria guardada coincida con la
+    // config actual: si alguna vez se corrio Storage con otro CANT_BLOQUES/TAM_BLOQUE/
+    // BLOQUES_DIRECTORIO apuntando a esta misma carpeta, la firma sigue siendo valida
+    // pero el archivo tiene bloques/FAT/directorio ubicados en otros offsets. Sin este
+    // chequeo, Storage seguiria operando sobre el archivo viejo con las cuentas de la
+    // config nueva, y los checkpoints terminarian en bloques incorrectos.
+    if (superbloque.cant_bloques == cant_bloques &&
+        superbloque.tam_bloque == tam_bloque &&
+        superbloque.cant_bloques_directorio == cant_bloques_directorio) {
         log_info(logger, "El filesystem ya existe y es valido, no se formatea.");
         return 1;
     }
 
-    log_error(logger, "El archivo de storage  existe pero no tiene una firma de filesystem valida.");
+    log_error(logger, "El filesystem existente tiene una geometria distinta a la configurada "
+                       "(CANT_BLOQUES/TAM_BLOQUE/BLOQUES_DIRECTORIO no coinciden). Se reformatea.");
     return formatear_filesystem(path, cant_bloques, tam_bloque, cant_bloques_directorio, logger);
 }
 
