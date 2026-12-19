@@ -236,13 +236,48 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                         cant_bloques_necesarios = 1;
                     }
 
-                    uint32_t bloques_nuevos[superbloque.cant_bloques];
-                    uint32_t encontrados = buscar_n_bloques_libres(path_storage, cant_bloques_necesarios, bloques_nuevos, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
+                    // Si se esta sobreescribiendo un checkpoint existente, sus bloques viejos
+                    // (bloques_viejos, ya ordenados ascendentemente porque la cadena se arma asi)
+                    // se liberan como parte de esta misma operacion atomica -- son el mismo recurso,
+                    // no hace falta buscarle bloques completamente nuevos al contenido nuevo cuando
+                    // los propios viejos alcanzan. Se mezclan ambas listas ascendentes (bloques
+                    // propios a liberar + bloques libres genuinos) y se toman los primeros
+                    // cant_bloques_necesarios en orden de numero de bloque.
+                    uint32_t libres_encontrados[superbloque.cant_bloques];
+                    uint32_t cant_libres_encontrados = buscar_n_bloques_libres(path_storage, cant_bloques_necesarios, libres_encontrados, superbloque.cant_bloques, superbloque.tam_bloque, logger_storage);
 
-                    if(encontrados < cant_bloques_necesarios){
+                    if(cant_bloques_viejos + cant_libres_encontrados < cant_bloques_necesarios){
                         log_info(logger_storage , "## ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre_buscado);
 
                     }else {
+
+                        uint32_t bloques_nuevos[superbloque.cant_bloques];
+                        uint32_t bloques_a_liberar[superbloque.cant_bloques];
+                        uint32_t cant_a_liberar = 0;
+
+                        uint32_t i_viejo = 0, i_libre = 0, elegidos = 0;
+                        while(elegidos < cant_bloques_necesarios){
+                            int usar_viejo;
+                            if(i_viejo < cant_bloques_viejos && i_libre < cant_libres_encontrados){
+                                usar_viejo = bloques_viejos[i_viejo] < libres_encontrados[i_libre];
+                            } else {
+                                usar_viejo = (i_viejo < cant_bloques_viejos);
+                            }
+
+                            if(usar_viejo){
+                                bloques_nuevos[elegidos] = bloques_viejos[i_viejo];
+                                i_viejo++;
+                            } else {
+                                bloques_nuevos[elegidos] = libres_encontrados[i_libre];
+                                i_libre++;
+                            }
+                            elegidos++;
+                        }
+                        // lo que sobra de la cadena vieja (no reutilizado para el contenido nuevo)
+                        // se libera de verdad.
+                        while(i_viejo < cant_bloques_viejos){
+                            bloques_a_liberar[cant_a_liberar++] = bloques_viejos[i_viejo++];
+                        }
 
                         t_entrada_directorio nueva_entrada;
                         nueva_entrada.estado = 1;
@@ -252,8 +287,8 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
 
                         uint32_t id_asiento = iniciar_asiento(path_journal, logger_storage);
 
-                        for (uint32_t i= 0; i < cant_bloques_viejos; i++){
-                            registrar_mod_fat(path_journal, id_asiento, bloques_viejos[i], BLOQUE_LIBRE, logger_storage);
+                        for (uint32_t i= 0; i < cant_a_liberar; i++){
+                            registrar_mod_fat(path_journal, id_asiento, bloques_a_liberar[i], BLOQUE_LIBRE, logger_storage);
 
                         }
 
@@ -280,8 +315,8 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                         usleep(retardo_commit * 1000);
                         marcar_commit(path_journal, id_asiento, logger_storage);
 
-                        for(uint32_t i = 0; i < cant_bloques_viejos; i++){
-                            escribir_entrada_fat(path_storage, bloques_viejos[i], BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
+                        for(uint32_t i = 0; i < cant_a_liberar; i++){
+                            escribir_entrada_fat(path_storage, bloques_a_liberar[i], BLOQUE_LIBRE, superbloque.tam_bloque, logger_storage);
                         }
 
                         bytes_escritos = 0;
@@ -291,7 +326,7 @@ void* atender_cliente_storage(void* socket_cliente_ptr) {
                                 bytes_a_escribir = superbloque.tam_bloque;
                             }
 
-                            uint32_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
+                            uint8_t* bloque_a_escribir = calloc(1, superbloque.tam_bloque);
                             memcpy(bloque_a_escribir, contenido + bytes_escritos, bytes_a_escribir);
 
                             
